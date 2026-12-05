@@ -210,7 +210,8 @@ BREAKS = [
     ("README.md", "### Symptom: ", "### Problem: ", "Symptom"),
     ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov", "not pinned exactly"),
     ("hacs.json", '"hide_default_branch": true', '"hide_default_branch": false', "hide_default"),
-    ("hacs.json", '"2026.3.0"', '"2025.12.0"', "at least 2026.3.0"),
+    ("hacs.json", '"2026.3.1"', '"2025.12.0"', "2026.3.1 or later"),
+    ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
     ("README.md", "Home Assistant 2026.3 or later", "Home Assistant", "minimum version"),
     ("README.md", "a pool heater with Wi-Fi.", "a pool heater, e.g. a big one.", "e.g."),
     ("README.md", "a pool heater with Wi-Fi.", "a heater, pump, etc.", "etc."),
@@ -528,3 +529,33 @@ def test_both_workflows_pin_the_same_standard(project):
     sha = re.search(r"check\.yml@([0-9a-f]{40})", text)[1]
     _edit(project, ".github/workflows/release.yml", sha, "0" * 40)
     assert any("pin different commits" in e for e in _errors(project))
+
+
+def test_minimum_age():
+    from datetime import date
+
+    age = check_standard.ha_age_months
+    assert age("2026.3.1", date(2026, 12, 5)) == 9
+    assert age("2025.11.0", date(2026, 12, 5)) == 13
+
+
+def test_old_minimum_warns(project):
+    _edit(project, "hacs.json", '"2026.3.1"', '"2026.4.0"')
+    _edit(project, "README.md", "Home Assistant 2026.3 or later", "Home Assistant 2026.4 or later")
+    check_standard.date = _FixedDate
+    try:
+        report = check_standard.run(project)
+    finally:
+        import datetime
+
+        check_standard.date = datetime.date
+    assert report.errors == []
+    assert any("more than 12 months old" in w for w in report.warnings), report.warnings
+
+
+class _FixedDate:
+    @staticmethod
+    def today():
+        import datetime
+
+        return datetime.date(2027, 6, 1)

@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -99,6 +100,11 @@ GITIGNORE = [
     "answers.json", "config_entry-*.json", "*.har", "*.flow", "*.pcap", "*.log",
     "secrets.yaml", ".env",
 ]  # fmt: skip
+# Home Assistant releases the retired pytest-homeassistant-custom-component has no build
+# for, since 2026.3 (from 2026.11, Home Assistant's own pytest-homeassistant has them all).
+NO_TEST_BUILD = {"2026.3.0"}
+# The standard's should: a minimum no older than about 12 months (2.7).
+MINIMUM_MAX_AGE_MONTHS = 12
 # Workflows a project must have (section 7), by file name.
 REQUIRED_WORKFLOWS = [
     "tests.yml",
@@ -253,6 +259,12 @@ def version_key(version: str) -> tuple[int, int, float]:
 def ha_key(version: str) -> tuple[int, int]:
     year, month = version.split(".")[:2]
     return (int(year), int(month))
+
+
+def ha_age_months(version: str, today: date) -> int:
+    """How many months old a Home Assistant version is: its number is its release month."""
+    year, month = ha_key(version)
+    return (today.year - year) * 12 + today.month - month
 
 
 def standard_version() -> str:
@@ -449,14 +461,21 @@ def check_hacs(p: Project) -> None:
         p.report.error("hacs.json", "name should match the manifest's name")
     minimum = str(hacs.get("homeassistant", ""))
     if not HA_VERSION.match(minimum):
-        p.report.error("hacs.json", "homeassistant should be the minimum version, like 2026.3.0")
-    elif ha_key(minimum) < (2026, 3):
+        p.report.error("hacs.json", "homeassistant should be the minimum version, like 2026.3.1")
+    elif ha_key(minimum) < (2026, 3) or minimum in NO_TEST_BUILD:
         p.report.error(
             "hacs.json",
-            "the minimum is at least 2026.3.0, which shows the brand/ images (2.7)",
+            "the minimum is 2026.3.1 or later: 2026.3 shows the brand/ images, and the "
+            "retired test package has no build for 2026.3.0 (2.7)",
         )
     else:
         p.minimum_ha = minimum
+        if ha_age_months(minimum, date.today()) > MINIMUM_MAX_AGE_MONTHS:
+            p.report.warn(
+                "hacs.json",
+                f"the minimum, {minimum}, is more than {MINIMUM_MAX_AGE_MONTHS} months old: "
+                "review it, and raise it in a planned MINOR release (2.7)",
+            )
 
 
 def check_changelog(p: Project) -> None:

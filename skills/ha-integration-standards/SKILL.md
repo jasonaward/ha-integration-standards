@@ -86,11 +86,12 @@ Every rule is a must unless marked _should_.
   pinned in `requirements_ci.txt` and test needs in `requirements_test.txt`, never a
   package Home Assistant or its test package pins. The README claims only the versions CI
   tested.
-- Minimum Home Assistant version (`hacs.json` and Prerequisites): 2026.3.0 or later,
+- Minimum Home Assistant version (`hacs.json` and Prerequisites): 2026.3.1 or later,
   tested at exactly that version; chosen for reach and upkeep, _should_ be no older than
   about 12 months and not under 3 months old unless a needed feature requires it (check
   Home Assistant's analytics); code for older versions kept small, labeled with the
-  versions it's for, and tested; raising it is a MINOR with **Action needed:**.
+  versions it's for, and tested; raising it is never automatic: a planned MINOR with
+  **Action needed:**. The check warns once the minimum is over 12 months old.
 
 ## Identity (section 3)
 

@@ -44,8 +44,10 @@ jobs:
 {% endraw %}          # The minimum version. pytest-homeassistant exists from 2026.11; for an earlier
           # minimum, the retired pytest-homeassistant-custom-component build for it is used,
           # which brings its own pytest-cov, so requirements_ci.txt isn't installed with it.
+          # ">=0.13" makes a version with no build fail, instead of pip quietly falling back
+          # to a years-old build that can't run on Python 3.14.
           - name: minimum supported ({{ minimum_ha }})
-            packages: {% if min_new %}pytest-homeassistant=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component -r requirements_test.txt{% endif %}{% raw %}
+            packages: {% if min_new %}pytest-homeassistant=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component>=0.13 -r requirements_test.txt{% endif %}{% raw %}
             prerelease: disallow
             coverage: true
             types: false

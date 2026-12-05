@@ -43,7 +43,7 @@ copier copy gh:jasonaward/ha-integration-standards ha-<domain>
 Copier asks for the domain, the product, the company (left empty for your own product),
 its trademarks, the device and equipment, a description and the website, how it connects
 (`iot_class`, and for another company's service whether it uses a public interface), the
-integration categories and type, the minimum Home Assistant version (2026.3.0 or later),
+integration categories and type, the minimum Home Assistant version (2026.3.1 or later),
 the date of the first changelog entry and the public email, and creates the repository.
 Then add the brand images, create the client library (`py<name>`, section 6.4), build
 the integration, and fill in each README section marked TODO. To bring in later changes

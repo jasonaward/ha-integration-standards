@@ -7,6 +7,7 @@ jobs install with pip; uv only stands in as a fast resolver here.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import yaml
 from copier import run_copy
 
 ROOT = Path(__file__).resolve().parent.parent
+MIN_PYTEST = 8  # older versions can't load tests on Python 3.14
 ANSWERS = {
     "domain": "acme_heater",
     "product": "Acme Heater",
@@ -29,8 +31,8 @@ ANSWERS = {
 }
 
 
-def resolve(project: Path, packages: str, prerelease: str) -> str | None:
-    """None if the packages resolve, otherwise uv's error."""
+def resolve(project: Path, packages: str, prerelease: str, exact: str | None) -> str | None:
+    """None if the packages resolve (to Home Assistant `exact`, if given), else the error."""
     tokens = packages.split()
     lines = []
     while tokens:
@@ -39,16 +41,25 @@ def resolve(project: Path, packages: str, prerelease: str) -> str | None:
     wanted = project / "wanted.in"
     wanted.write_text("\n".join(lines) + "\n")
     result = subprocess.run(
-        ["uv", "pip", "compile", "--quiet", "--python-version", "3.14.6",
+        ["uv", "pip", "compile", "--quiet", "--no-header", "--python-version", "3.14.6",
          f"--prerelease={prerelease}", str(wanted)],
         cwd=project, capture_output=True, text=True, check=False,
     )  # fmt: skip
-    return None if result.returncode == 0 else result.stderr.strip()
+    if result.returncode != 0:
+        return result.stderr.strip()
+    if exact and f"\nhomeassistant=={exact}\n" not in f"\n{result.stdout}":
+        return f"resolved to another Home Assistant than {exact}:\n{result.stdout}"
+    # A missing test build can make pip fall back to one years old, with a pytest that
+    # can't load tests on Python 3.14; that still "resolves".
+    pytest = re.search(r"^pytest==(\d+)\.", result.stdout, re.MULTILINE)
+    if pytest is None or int(pytest[1]) < MIN_PYTEST:
+        return f"resolved to an old test package (pytest {pytest[1] if pytest else '?'})"
+    return None
 
 
 def main() -> int:
     failures = 0
-    for minimum in ("2026.3.0", "2026.11.0"):
+    for minimum in ("2026.3.1", "2026.11.0"):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "project"
             run_copy(
@@ -62,7 +73,8 @@ def main() -> int:
             )
             workflow = yaml.safe_load((project / ".github/workflows/tests.yml").read_text())
             for job in workflow["jobs"]["pytest"]["strategy"]["matrix"]["include"]:
-                error = resolve(project, job["packages"], job["prerelease"])
+                exact = minimum if job["name"].startswith("minimum") else None
+                error = resolve(project, job["packages"], job["prerelease"], exact)
                 status = "ok" if error is None else f"FAILS\n{error}"
                 print(f"minimum {minimum}, {job['name']}: {status}")
                 failures += error is not None

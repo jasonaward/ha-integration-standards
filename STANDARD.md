@@ -130,8 +130,10 @@ they don't cover.
    them. Its failures warn rather than block.
 7. **Minimum Home Assistant version.** Declared in `hacs.json` as `homeassistant`, where
    the Marketplace uses it to offer each user the newest release that supports their
-   version, and in the README's Prerequisites. It's 2026.3.0 or later, the first version
-   that shows the `brand/` images (2.5), and chosen for reach and upkeep:
+   version, and in the README's Prerequisites. It's 2026.3.1 or later: 2026.3 is the first
+   version that shows the `brand/` images (2.5), and the retired test package has no build
+   for 2026.3.0, so CI couldn't test it. CI tests exactly the minimum. It's chosen for
+   reach and upkeep:
    - _Should_: no older than about 12 months, and never a release less than 3 months old
      unless a needed feature requires it. The share of installations on each version, in
      [Home Assistant's analytics](https://analytics.home-assistant.io/), is checked when
@@ -140,9 +142,12 @@ they don't cover.
      comment which versions it's for, and runs in the tests on the minimum version. Code
      that runs on only some versions is marked `# pragma: no cover` with those versions,
      and nothing else is excluded from coverage except `if TYPE_CHECKING:` blocks, which
-     never run. So coverage never measures that code:
-     the tests on each version run it, and the audit checks it.
-   - Raising it is a MINOR version with an **Action needed:** note.
+     never run. So coverage never measures that code: the tests on each version run it,
+     and the audit checks it.
+   - Raising it is a deliberate decision, never automatic: a MINOR version with an
+     **Action needed:** note, since users below it stop being offered updates without
+     being told. The shared check warns once the minimum is more than 12 months old, as
+     a reminder to review it.
 
 ## 3. Identity and naming
 

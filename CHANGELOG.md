@@ -4,7 +4,7 @@
 
 - **Action needed:** projects made with 0.1.0 update to the rules below: move client code
   into a library on PyPI, drop `strings.json` and any polling-interval option, set the
-  minimum Home Assistant version to 2026.3.0 or later, adopt the new test tools,
+  minimum Home Assistant version to 2026.3.1 or later, adopt the new test tools,
   `requirements_ci.txt`, `hacs.json` keys, changelog format, README text and sections and
   release workflow, list the two new quality-scale rules, and pin the check to this
   version. (0.1.0 was never tagged, so no project runs its check.)
@@ -38,7 +38,9 @@
   its frame helper or a deprecated constant's logger; CI tools and test requirements
   pinned, never alongside a package Home Assistant pins; above 95% line coverage per
   module on the minimum and the latest version, with only marked version code excluded.
-- **Minimum Home Assistant version**: 2026.3.0 or later, which shows the `brand/` images;
+- **Minimum Home Assistant version**: 2026.3.1 or later (2026.3 shows the `brand/` images,
+  and the retired test package has no build for 2026.3.0), tested exactly, with a warning
+  once it's more than 12 months old, and raised only by a planned MINOR release;
   chosen for reach and upkeep, no older than about 12 months and not under 3 months old
   unless a needed feature requires it, checking Home Assistant's analytics; code for older
   versions kept small, labeled and tested.
