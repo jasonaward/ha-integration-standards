@@ -40,7 +40,7 @@ A must can include a part marked _should_ in its text.
 | 4.3.4 | must | check, audit | An audit before every release |
 | 5.1 | must | check | README sections and their order |
 | 5.1.1 | must | check, audit | Title and introduction |
-| 5.1.2 | must | check | Notices |
+| 5.1.2 | must | audit | Notices, whose text is 5.2 |
 | 5.1.3 | must | check, audit | Use cases |
 | 5.1.4 | must | check, audit | Supported and unsupported devices |
 | 5.1.5 | must | check, audit | Prerequisites |
@@ -65,7 +65,7 @@ A must can include a part marked _should_ in its text.
 | 5.4 | must | audit | Security and privacy bullets |
 | 5.5 | must | audit | Load on the service |
 | 5.6 | must | check | How it's made and maintained |
-| 5.7 | must | check | Install buttons |
+| 5.7 | must | check, audit | Install buttons |
 | 5.8 | must | check | License and disclaimer text |
 | 5.9 | must | check, audit | Writing style |
 | 6.1 | must | rules | Privacy |
@@ -75,7 +75,7 @@ A must can include a part marked _should_ in its text.
 | 6.1.4 | must | check, maintainer | Repository and history |
 | 6.1.5 | must | check | `.gitignore` |
 | 6.2 | must | rules | Security |
-| 6.2.1 | must | check, maintainer | Reporting a vulnerability |
+| 6.2.1 | must | check, audit, maintainer | Reporting a vulnerability |
 | 6.2.2 | must | check, audit | Pinned actions and permissions |
 | 6.2.3 | must | check, maintainer | Repository settings |
 | 6.2.4 | must | check, tests, audit | Dependencies |
@@ -168,7 +168,7 @@ A must can include a part marked _should_ in its text.
 | 7.8.3 | must | maintainer | Private, and runs nothing |
 | 7.8.4 | must | standard | Files and restoring |
 | 7.8.5 | must | audit | AI assistants use it |
-| 8.1 | must | check | The shared check |
+| 8.1 | must | standard | The shared check |
 | 8.2 | must | standard | This standard's version |
 | 8.3 | must | check, standard | Changes and adoption |
 | 8.4 | must | check, audit | Exceptions |

@@ -20,7 +20,8 @@ CHANGELOG = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 HOW = {"check", "tests", "audit", "maintainer", "standard", "rules"}
 # What a project has to do about an Action needed bullet (8.3).
 ACTIONS = {"template", "code", "settings"}
-# Published versions' changelog sections, which don't change (4.1).
+# Earlier versions' changelog sections, so a new entry never lands in one by accident. To
+# correct one that isn't tagged (8.2), update its hash with it.
 PUBLISHED = {"0.1.0": "8e98f82f7fb9ee8cccd033bce71fa7f50c6da7aa125b783442958b8545a3975e"}
 # Numbers that look like rules and aren't.
 NOT_RULES = re.compile(
@@ -112,7 +113,7 @@ def test_the_check_reports_on_the_rules_labeled_check():
     ):
         findings |= set(getattr(check_standard, required).values())
     findings |= {check_standard.section_rule(p) for p, _ in check_standard.README_SECTIONS}
-    findings |= {"5.1.2", "5.8"}  # standard text, reported by its section
+    findings |= {"5.8"}  # standard text, reported by its section
     labeled = check_standard.checked_rules()
     children = {r for r in labeled if any(f.startswith(r + ".") for f in findings)}
     optional = {"5.1.10", "5.1.15", "5.1.20"}  # sections that may be left out

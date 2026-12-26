@@ -863,7 +863,9 @@ def test_the_minimum_version_must_be_the_one_tested(project):
     tests = project / ".github/workflows/tests.yml"
     text = tests.read_text(encoding="utf-8")
     tests.write_text(text.replace("homeassistant==2026.3.1", "homeassistant==2026.9.0"))
-    assert any("no job tests the minimum version" in e for e in _errors(project))
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("no job for the minimum version" in w for w in report.warnings)
 
 
 def test_only_the_tests_workflow_schedule_counts(project):
@@ -904,24 +906,41 @@ def test_no_finding_a_never_excepted_rule_needs_is_under_another():
         ".standard-version",
         ".github/pull_request_template.md",
         ".github/ISSUE_TEMPLATE/config.yml",
-        "standard.yml",
         "translations/en.json",
     }
 
 
 @pytest.mark.parametrize(
-    ("install", "tested"),
+    ("line", "named"),
     [
-        ("homeassistant==2026.3.1", True),
-        ("pytest-homeassistant[bluetooth]==2026.3.1", True),
-        ("pytest-homeassistant-custom-component==0.13.318", True),
-        ("homeassistant==2026.3.10", False),
-        ("homeassistant==2026.9.0 # was homeassistant==2026.3.1", False),
+        ("packages: homeassistant==2026.3.1", True),
+        ('ha: "2026.3.1"', True),
+        ("packages: homeassistant==2026.3.10", False),
+        ("packages: homeassistant==2026.9.0 # was homeassistant==2026.3.1", False),
+        ("- name: minimum supported (2026.3.1)", False),
     ],
 )
-def test_which_installs_test_the_minimum(install, tested):
-    workflow = f"      - packages: {install}\n"
-    assert check_standard._tests_version(workflow, "2026.3.1") is tested
+def test_which_lines_name_the_minimum(line, named):
+    assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
+
+
+def test_a_4_2_exception_doesnt_hide_a_reused_version(project):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    (project / "CHANGELOG.md").write_text("# Changelog\n\n## 0.9.0\n\n## 0.9.0\n")
+    errors = _errors(project)
+    assert any("a version appears twice" in e for e in errors), errors
+    assert any("the newest entry should be" in e for e in errors), errors
+
+
+def test_a_separate_daily_workflow_counts(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    (project / ".github/workflows/daily.yml").write_text(
+        "on:\n  schedule:\n    - cron: '23 6 * * *'\npermissions:\n  contents: read\n"
+        "jobs:\n  tests:\n    uses: ./.github/workflows/tests.yml\n"
+    )
+    report = check_standard.run(project)
+    assert not any("no scheduled run" in w for w in report.warnings), report.warnings
 
 
 def test_an_excepted_warning_is_a_notice(project):
@@ -931,3 +950,12 @@ def test_an_excepted_warning_is_a_notice(project):
     report = check_standard.run(project)
     assert not any("7.5.1" in w for w in report.warnings), report.warnings
     assert any("no scheduled run" in n for n in report.notices), report.notices
+
+
+def test_every_finding_ends_with_exactly_one_rule(tmp_path):
+    """Whatever is wrong, even an empty folder checked for release."""
+    (tmp_path / "custom_components/x").mkdir(parents=True)
+    report = check_standard.run(tmp_path, release=True)
+    assert len(report.errors) > 20
+    for message in report.errors + report.warnings:
+        assert len(re.findall(r"\(\d+(?:\.\d+)+\)", message)) == 1, message

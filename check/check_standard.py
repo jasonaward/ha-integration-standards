@@ -119,17 +119,18 @@ GITIGNORE = [
 NO_TEST_BUILD = {"2026.3.0"}
 # The standard's should: a minimum no older than about 12 months (2.7).
 MINIMUM_MAX_AGE_MONTHS = 12
-# Workflows a project must have (section 7), by file name.
+# Files in the integration's folder.
 INTEGRATION_FILES = {
     "manifest.json": "2.3",
     "quality_scale.yaml": "2.1",
     "translations/en.json": "7.1",
 }
+# Workflows a project must have (section 7), by file name.
 REQUIRED_WORKFLOWS = {
     "tests.yml": "2.6",
     "validate.yml": "2.6",
     "codeql.yml": "6.2.3",
-    "standard.yml": "8.1",
+    "standard.yml": "2.6",
     "release.yml": "4.3.1",
 }
 # Files added by later rules, with the rule each carries out, so a project adopting the
@@ -595,7 +596,9 @@ def check_changelog(p: Project) -> None:
                 "4.2",
             )
         versions.append(found[1])
-    if len(set(versions)) != len(versions):
+    # Every version, even under a heading in the wrong format, which 4.2 may except.
+    every = re.findall(r"(?m)^## \[?v?(\d[^\s\]]*)", text)
+    if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
@@ -610,9 +613,9 @@ def check_changelog(p: Project) -> None:
                 f"**Action needed:** should be the first bullet in '## {heading}'",
                 "4.2",
             )
-    if p.version and not versions:
+    if p.version and not every:
         p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
-    elif p.version and versions[0] != p.version:
+    elif p.version and every[0] != p.version:
         p.report.error("CHANGELOG.md", f"the newest entry should be {p.version}", "4.1")
 
 
@@ -1083,7 +1086,7 @@ def check_release(p: Project) -> None:
                 p.report.error(
                     EXCEPTIONS,
                     f"{p.version} is a release, which can't have Adopting exceptions "
-                    f"({row['rule']}, 8.4)",
+                    f"({row['rule']})",
                     "8.4",
                 )
     readme = p.read("README.md") or ""
@@ -1124,9 +1127,12 @@ def check_repository(p: Project, files: list[Path]) -> None:
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", use):
                 r.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
         if where.endswith("/tests.yml"):
-            scheduled = "schedule:" in content
-            if p.minimum_ha and not _tests_version(content, p.minimum_ha):
-                r.error(where, f"no job tests the minimum version, {p.minimum_ha}", "2.7")
+            scheduled = scheduled or "schedule:" in content
+            # A warning: a job can take the version from somewhere this can't follow.
+            if p.minimum_ha and not _names_version(content, p.minimum_ha):
+                r.warn(where, f"names no job for the minimum version, {p.minimum_ha}", "2.7")
+        elif "uses: ./.github/workflows/tests.yml" in content:
+            scheduled = scheduled or "schedule:" in content
     if not scheduled:
         r.warn(
             ".github/workflows/tests.yml",
@@ -1144,7 +1150,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
         r.error(".github/workflows", "standard.yml and release.yml pin different commits", "8.3")
     standard = p.read(".github/workflows/standard.yml") or ""
     if standard and "ha-integration-standards/.github/workflows/check.yml@" not in standard:
-        r.error(".github/workflows/standard.yml", "doesn't run the standard's shared check", "8.1")
+        r.error(".github/workflows/standard.yml", "doesn't run the standard's shared check", "2.6")
     release = p.read(".github/workflows/release.yml") or ""
     if release:
         for needed, why in (
@@ -1187,14 +1193,10 @@ def check_repository(p: Project, files: list[Path]) -> None:
             break
 
 
-def _tests_version(workflow: str, version: str) -> bool:
-    """Does a job install this Home Assistant version, or the retired test package pinned
-    to one build, whose Home Assistant version only the job itself shows (2.6)?"""
-    text = re.sub(r"(?m)(^|\s)#.*$", "", workflow)
-    return bool(
-        re.search(rf"homeassistant(\[[\w,-]+\])?=={re.escape(version)}(?![\w.])", text)
-        or re.search(r"pytest-homeassistant-custom-component==\d", text)
-    )
+def _names_version(workflow: str, version: str) -> bool:
+    """Is this Home Assistant version in the workflow, outside comments and job names?"""
+    text = re.sub(r"(?m)((^|\s)#|^\s*(- )?name:).*$", "", workflow)
+    return re.search(rf"(?<![\w.]){re.escape(version)}(?![\w.])", text) is not None
 
 
 def _is_date(text: str) -> bool:
