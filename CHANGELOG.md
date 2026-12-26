@@ -101,8 +101,8 @@
   can't meet is recorded in `docs/exceptions.md`, as Permanent, Temporary or Adopting,
   with why it isn't met and the date the maintainer expects it, approved by the
   maintainer; the check turns excepted errors into notices, and each audit gives a
-  verdict on every exception; privacy, security, identity, release safeguards, license
-  and Home Assistant's own rules can't be excepted.
+  verdict on every exception; privacy, security, identity, release safeguards, license,
+  the adoption file and Home Assistant's own rules can't be excepted.
 - **Resilience**: time limits on every request, back-off, no overlapping requests where
   the device can't take them, confirmed writes, and a clean unload, with values the
   project states.

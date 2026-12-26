@@ -29,7 +29,8 @@ Kind `Permanent` (date `Permanent`), `Temporary` or `Adopting` (a date the maint
 chooses and may move with a new reason), approved by the maintainer; the check turns
 excepted errors into notices and fails a past date; each audit has an `## Exceptions`
 section with a verdict per row; privacy, security, account security, identity, release
-safeguards, license and Home Assistant's own rules can't be excepted. Dated facts
+safeguards, license, `.standard-version` and Home Assistant's own rules can't be
+excepted. Dated facts
 ("in November 2026") are checked before they're relied on.
 
 1. Look for `.standard-version` in the repository.

@@ -1097,7 +1097,7 @@ work is committed as it goes.
      can't waive (a quality-scale rule is `exempt` only under its own exception);
      identity and email (3.3); versions never reused (4.1); releases built by CI and
      audited (4.3.1, 4.3.4); privacy (6.1); security (6.2.1 to 6.2.4, 6.2.7); `LICENSE`
-     and `NOTICE` (7.1).
+     and `NOTICE` (7.1); and `.standard-version` (7.1), the only record of adoption.
    - A release (a version without `b`) has no `Adopting` exceptions; betas may.
    - The README's `## Known limitations` mentions any exception users would notice.
    - **The check** reports a failing rule that has an exception as a notice, not an

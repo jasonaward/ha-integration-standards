@@ -150,8 +150,8 @@ NEVER_EXCEPTED = (
     "2", "3.3", "4.1", "4.3.1", "4.3.4", "6.1", "6.2.1", "6.2.2", "6.2.3", "6.2.4",
     "6.2.7",
 )  # fmt: skip
-# Files no exception covers, though the rest of their rule (7.1) can have one.
-NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE")
+# Files no exception covers, though the rest of their rules (7.1, 8.3) can have one.
+NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE", ".standard-version")
 # The rule at the end of each finding.
 FINDING_RULE = re.compile(r"\((\d+(?:\.\d+)*)\)$")
 # The header lines of an audit report (4.3.4).

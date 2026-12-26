@@ -645,11 +645,21 @@ def test_the_never_excepted_list_matches_the_standard():
     numbers = {a or b for a, b in listed}
     numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
     numbers |= {"2"}  # "section 2"
-    # LICENSE and NOTICE are the only files of 7.1 no exception covers.
-    assert "`LICENSE`\n     and `NOTICE` (7.1)" in line
+    # The only files of 7.1 no exception covers.
+    assert "`LICENSE`\n     and `NOTICE` (7.1); and `.standard-version` (7.1)" in line
     numbers.discard("7.1")
-    assert set(check_standard.NEVER_EXCEPTED_FILES) == {"LICENSE", "NOTICE"}
+    assert set(check_standard.NEVER_EXCEPTED_FILES) == {"LICENSE", "NOTICE", ".standard-version"}
     assert numbers == set(check_standard.NEVER_EXCEPTED)
+
+
+@pytest.mark.parametrize("rule", ["7.1", "8.3"])
+@pytest.mark.parametrize("content", [None, "nonsense\n", "0.0.1\n"])
+def test_no_exception_hides_the_adoption_file(project, rule, content):
+    _exceptions(project, f"| {rule} | Adopting | Stage 3. | 2099-01-01 | Jason Ward |")
+    file = project / ".standard-version"
+    file.unlink() if content is None else file.write_text(content)
+    errors = _errors(project)
+    assert any(e.startswith(".standard-version:") for e in errors), errors
 
 
 def test_malformed_exceptions_fail(project):
@@ -903,7 +913,6 @@ def test_no_finding_a_never_excepted_rule_needs_is_under_another():
         "CHANGELOG.md",
         "CONTRIBUTING.md",
         "CODE_OF_CONDUCT.md",
-        ".standard-version",
         ".github/pull_request_template.md",
         ".github/ISSUE_TEMPLATE/config.yml",
         "translations/en.json",
