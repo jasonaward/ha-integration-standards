@@ -4,7 +4,8 @@ Every rule in [STANDARD.md](STANDARD.md), whether it's a must or a should, and h
 verified. The standard's text is the rule; this list only finds it. A test keeps the two
 the same.
 
-- **check**: the shared check tests it, or the part of it a program can test.
+- **check**: the shared check tests part or all of it. Where **audit** is listed too, a
+  passing check doesn't settle it: it may see only that a file or job is there.
 - **tests**: the project's own CI proves it.
 - **audit**: a reviewer judges it. The audit gives a verdict on every rule (4.3.4); this
   marks the ones where nothing else, or not everything else, can tell.
@@ -22,19 +23,19 @@ A must can include a part marked _should_ in its text.
 | 2.3 | must | check, tests | Manifest |
 | 2.4 | must | check, tests, maintainer | Marketplace and HACS |
 | 2.5 | must | check, audit | Brand images |
-| 2.6 | must | check, tests | Tests and checks in CI |
-| 2.7 | must | check, tests | Minimum Home Assistant version |
+| 2.6 | must | check, tests, audit | Tests and checks in CI |
+| 2.7 | must | check, tests, audit | Minimum Home Assistant version |
 | 3.1 | must | audit | GitHub owner |
 | 3.2 | must | audit | Author name |
-| 3.3 | must | check | Email and commit identity |
+| 3.3 | must | check, audit | Email and commit identity |
 | 3.4 | must | audit | Repository name |
-| 3.5 | must | check | Integration name |
+| 3.5 | must | check, audit | Integration name |
 | 3.6 | must | audit | Other companies' names |
 | 4.1 | must | check, audit | Versions |
-| 4.2 | must | check | Changelog |
+| 4.2 | must | check, audit | Changelog |
 | 4.3 | must | rules | Releases |
-| 4.3.1 | must | check, tests | Releases built by CI |
-| 4.3.2 | must | tests | Betas are pre-releases |
+| 4.3.1 | must | check, tests, audit | Releases built by CI |
+| 4.3.2 | must | audit | Betas are pre-releases |
 | 4.3.3 | must | audit | A broken release |
 | 4.3.4 | must | check, audit | An audit before every release |
 | 5.1 | must | check | README sections and their order |
@@ -75,9 +76,9 @@ A must can include a part marked _should_ in its text.
 | 6.1.5 | must | check | `.gitignore` |
 | 6.2 | must | rules | Security |
 | 6.2.1 | must | check, maintainer | Reporting a vulnerability |
-| 6.2.2 | must | check | Pinned actions and permissions |
-| 6.2.3 | must | maintainer | Repository settings |
-| 6.2.4 | must | check, tests | Dependencies |
+| 6.2.2 | must | check, audit | Pinned actions and permissions |
+| 6.2.3 | must | check, maintainer | Repository settings |
+| 6.2.4 | must | check, tests, audit | Dependencies |
 | 6.2.5 | must | audit | Vendors |
 | 6.2.6 | must | check, audit | Benchmark |
 | 6.2.7 | must | maintainer | Account security |
@@ -145,10 +146,10 @@ A must can include a part marked _should_ in its text.
 | 7.4.5 | must | maintainer | `maintainer` repository |
 | 7.4.6 | must | maintainer | `workbench` repository |
 | 7.5 | must | check | Keeping up with Home Assistant |
-| 7.5.1 | must | check, tests | Daily tests |
-| 7.5.2 | must | tests | Deprecations collected |
-| 7.5.3 | must | tests | Developer blog |
-| 7.5.4 | must | tests | Findings as issues |
+| 7.5.1 | must | check, tests, audit | Daily tests |
+| 7.5.2 | must | standard, audit | Deprecations collected |
+| 7.5.3 | must | standard, audit | Developer blog |
+| 7.5.4 | must | standard, audit | Findings as issues |
 | 7.5.5 | must | audit | Jobs that write |
 | 7.6 | must | rules | Reports |
 | 7.6.1 | must | standard | Weekly report |

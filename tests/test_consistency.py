@@ -101,7 +101,9 @@ def test_labels_are_known_and_levels_match_the_text():
 
 
 def test_the_check_reports_on_the_rules_labeled_check():
-    findings = {rule for _, rule in _findings()} | set(check_standard.REQUIRED_BY_RULE.values())
+    findings = {rule for _, rule in _findings()}
+    for required in ("REQUIRED_BY_RULE", "REQUIRED_FILES", "REQUIRED_WORKFLOWS"):
+        findings |= set(getattr(check_standard, required).values())
     findings |= {check_standard.section_rule(p) for p, _ in check_standard.README_SECTIONS}
     findings |= {"5.1.2", "5.8"}  # standard text, reported by its section
     labeled = check_standard.checked_rules()

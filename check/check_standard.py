@@ -91,12 +91,25 @@ README_SECTIONS: list[tuple[str, bool | str]] = [
     (r"License and disclaimer", True),
 ]
 
-REQUIRED_FILES = [
-    "README.md", "CHANGELOG.md", "LICENSE", "NOTICE", "SECURITY.md", "CONTRIBUTING.md",
-    "CODE_OF_CONDUCT.md", "hacs.json", ".gitignore", ".standard-version",
-    ".github/pull_request_template.md", ".github/dependabot.yml",
-    ".github/ISSUE_TEMPLATE/config.yml", "requirements_test.txt", "requirements_ci.txt",
-]  # fmt: skip
+# Files every project has, with the rule each carries out: the most specific one, so an
+# exception for 7.1 can't cover a file that a never-excepted rule needs (8.4).
+REQUIRED_FILES = {
+    "README.md": "5.1",
+    "CHANGELOG.md": "4.2",
+    "LICENSE": "7.1",
+    "NOTICE": "7.1",
+    "SECURITY.md": "6.2.1",
+    "CONTRIBUTING.md": "7.1",
+    "CODE_OF_CONDUCT.md": "7.1",
+    "hacs.json": "2.4",
+    ".gitignore": "6.1.5",
+    ".standard-version": "8.3",
+    ".github/pull_request_template.md": "7.1",
+    ".github/dependabot.yml": "6.2.2",
+    ".github/ISSUE_TEMPLATE/config.yml": "7.1",
+    "requirements_test.txt": "2.6",
+    "requirements_ci.txt": "2.6",
+}
 GITIGNORE = [
     "answers.json", "config_entry-*.json", "*.har", "*.flow", "*.pcap", "*.log",
     "secrets.yaml", ".env",
@@ -107,13 +120,13 @@ NO_TEST_BUILD = {"2026.3.0"}
 # The standard's should: a minimum no older than about 12 months (2.7).
 MINIMUM_MAX_AGE_MONTHS = 12
 # Workflows a project must have (section 7), by file name.
-REQUIRED_WORKFLOWS = [
-    "tests.yml",
-    "validate.yml",
-    "codeql.yml",
-    "standard.yml",
-    "release.yml",
-]
+REQUIRED_WORKFLOWS = {
+    "tests.yml": "2.6",
+    "validate.yml": "2.6",
+    "codeql.yml": "6.2.3",
+    "standard.yml": "8.1",
+    "release.yml": "4.3.1",
+}
 # Files added by later rules, with the rule each carries out, so a project adopting the
 # standard can record an exception for one (8.4).
 REQUIRED_BY_RULE = {
@@ -389,9 +402,9 @@ def quality_scale(text: str) -> dict[str, tuple[str, str]]:
 
 def check_basics(p: Project) -> None:
     r = p.report
-    for name in REQUIRED_FILES:
+    for name, rule in REQUIRED_FILES.items():
         if not p.path(name).is_file():
-            r.error(name, "missing", "7.1")
+            r.error(name, "missing", rule)
     version_file = p.read(".standard-version")
     if version_file is not None:
         wanted = version_file.strip()
@@ -412,9 +425,9 @@ def check_basics(p: Project) -> None:
     ):
         r.error(".github/ISSUE_TEMPLATE", "no bug report form", "7.1")
     workflows = p.path(".github/workflows")
-    for name in REQUIRED_WORKFLOWS:
+    for name, rule in REQUIRED_WORKFLOWS.items():
         if not (workflows / name).is_file():
-            r.error(f".github/workflows/{name}", "missing", "7.1")
+            r.error(f".github/workflows/{name}", "missing", rule)
     for name, rule in REQUIRED_BY_RULE.items():
         if not p.path(name).is_file():
             r.error(name, "missing", rule)
@@ -1103,10 +1116,15 @@ def check_repository(p: Project, files: list[Path]) -> None:
                 continue
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", use):
                 r.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
-        scheduled = scheduled or "schedule:" in content
+        if where.endswith("/tests.yml"):
+            scheduled = "schedule:" in content
+            if p.minimum_ha and f"homeassistant=={p.minimum_ha}" not in re.sub(
+                r"\[[\w,-]+\]==", "==", content
+            ):
+                r.error(where, f"no job tests the minimum version, {p.minimum_ha}", "2.7")
     if not scheduled:
         r.warn(
-            ".github/workflows",
+            ".github/workflows/tests.yml",
             "no scheduled run (daily, against the newest release and beta)",
             "7.5.1",
         )
@@ -1164,6 +1182,18 @@ def check_repository(p: Project, files: list[Path]) -> None:
             break
 
 
+def _is_date(text: str) -> bool:
+    try:
+        return date.fromisoformat(text).isoformat() == text
+    except ValueError:
+        return False
+
+
+def should_rules() -> set[str]:
+    """The rules RULES.md lists as should."""
+    return set(re.findall(r"(?m)^\| (\d[\d.]*) \| should \|", RULES.read_text(encoding="utf-8")))
+
+
 def exception_rows(p: Project) -> list[dict[str, str]]:
     """The rows of docs/exceptions.md, as dicts; malformed rows have an 'error'."""
     text = p.read(EXCEPTIONS)
@@ -1192,14 +1222,21 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
                 f"'{rule}' isn't a rule in the standard: name the most specific rule, "
                 "never a whole section"
             )
+        elif row["rule"] in should_rules():
+            row["error"] = (
+                "a should rule needs no exception: write the reason it's skipped in the "
+                "README or quality_scale.yaml"
+            )
         elif kind not in EXCEPTION_KINDS:
             row["error"] = f"kind '{kind}' isn't one of {', '.join(EXCEPTION_KINDS)}"
         elif not why or not approved:
             row["error"] = "needs why it isn't met and who approved it"
         elif kind == "Permanent" and expected != "Permanent":
             row["error"] = "a Permanent exception's expected date is 'Permanent'"
-        elif kind != "Permanent" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expected):
-            row["error"] = f"expected date '{expected}' isn't YYYY-MM-DD"
+        elif kind != "Permanent" and not _is_date(expected):
+            row["error"] = f"expected date '{expected}' isn't a real date, as YYYY-MM-DD"
+        elif approved != AUTHOR:
+            row["error"] = f"approved by '{approved}': only the maintainer, {AUTHOR}, approves"
         rows.append(row)
     return rows
 

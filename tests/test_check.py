@@ -552,6 +552,8 @@ def test_old_minimum_warns(project):
         import datetime
 
         check_standard.date = datetime.date
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("==2026.3.1", "==2026.4.0"))
     assert report.errors == []
     assert any("more than 12 months old" in w for w in report.warnings), report.warnings
 
@@ -831,3 +833,40 @@ def test_each_readme_section_has_its_rule():
     assert check_standard.section_rule("Troubleshooting") == "5.1.17"
     assert check_standard.section_rule("Configuration") == "5.1.7"
     assert check_standard.section_rule("Configuration options") == "5.1.8"
+
+
+def test_a_7_1_exception_doesnt_cover_files_other_rules_need(project):
+    needed = ["SECURITY.md", ".gitignore", ".github/dependabot.yml"]
+    needed += [f".github/workflows/{name}" for name in ("codeql.yml", "release.yml")]
+    for name in needed:
+        (project / name).unlink()
+    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Jason Ward |")
+    errors = _errors(project)
+    for name in needed:
+        assert any(e.startswith(f"{name}: missing") for e in errors), (name, errors)
+
+
+def test_exception_rows_are_checked(project):
+    _exceptions(
+        project,
+        "| 6.3.3 | Temporary | A should rule. | 2099-01-01 | Jason Ward |",
+        "| 6.4 | Temporary | No such day. | 2027-02-30 | Jason Ward |",
+        "| 6.5 | Temporary | Not the maintainer. | 2099-01-01 | An AI assistant |",
+    )
+    errors = _errors(project)
+    for fragment in ("should rule needs no exception", "isn't a real date", "only the maintainer"):
+        assert any(fragment in e for e in errors), (fragment, errors)
+
+
+def test_the_minimum_version_must_be_the_one_tested(project):
+    tests = project / ".github/workflows/tests.yml"
+    text = tests.read_text(encoding="utf-8")
+    tests.write_text(text.replace("homeassistant==2026.3.1", "homeassistant==2026.9.0"))
+    assert any("no job tests the minimum version" in e for e in _errors(project))
+
+
+def test_only_the_tests_workflow_schedule_counts(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    report = check_standard.run(project)
+    assert any("no scheduled run" in w for w in report.warnings), report.warnings

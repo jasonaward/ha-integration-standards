@@ -1073,8 +1073,8 @@ work is committed as it goes.
    ```
 
    - **Rule** is the number of one must rule in the standard, as specific as the standard
-     allows (`6.6.5`, or `6.4` where a subsection has no numbered rules), never a whole
-     section. Home Assistant's quality-scale rules are never listed here. Where each
+     allows (`6.6.5`, or `5.5`, a subsection without numbered rules), or a subsection
+     (`6.4`) when all of it is unmet; never a whole section. Home Assistant's quality-scale rules are never listed here. Where each
      case is recorded:
      - A quality-scale rule that doesn't apply: `exempt` in `quality_scale.yaml`, only
        under the rule's own exception, with its reason.
