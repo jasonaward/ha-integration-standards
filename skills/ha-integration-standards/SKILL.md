@@ -38,7 +38,8 @@ safeguards, license and Home Assistant's own rules can't be excepted. Dated fact
      unless asked; you may offer once to adopt it or use a part of it.
 2. Before finishing a change, check it against the rules below for what it touches, and
    fix or mention anything that doesn't meet them. Run the shared check
-   (`check/check_standard.py` in the standard's repository). Start new projects from its
+   (`check/check_standard.py` in the standard's repository); passing it doesn't mean
+   every rule is met: `RULES.md` there says how each is verified. Start new projects from its
    Copier template.
 3. Read Home Assistant's rules in their current text before claiming one is met
    (contributors.home-assistant.io; the old developers site is frozen). Never mark a

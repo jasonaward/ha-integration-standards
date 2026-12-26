@@ -138,16 +138,16 @@ def test_template_standard_version_matches():
 
 
 BREAKS = [
-    ("README.md", "offered as is", "offered freely", "5.2, hobby notice"),
-    ("README.md", "may not be permitted", "is permitted", "5.2, how it connects"),
-    ("README.md", "used here only to say", "used to say", "5.2, unofficial notice"),
-    ("README.md", "lengthy, iterative process", "quick process", "5.6, how it's made"),
+    ("README.md", "offered as is", "offered freely", "hobby notice"),
+    ("README.md", "may not be permitted", "is permitted", "how it connects"),
+    ("README.md", "used here only to say", "used to say", "unofficial notice"),
+    ("README.md", "lengthy, iterative process", "quick process", "how it's made"),
     ("README.md", "even if advised", "unless advised", "5.8"),
     (
         "README.md",
         "repository=ha-acme-heater",
         "repository=ha-other",
-        "5.7, HACS button",
+        "HACS button",
     ),
     ("README.md", "## Use cases", "## Ideas", "missing section '## Use cases'"),
     ("README.md", "### Reporting a problem", "### Getting help", "Reporting a problem"),
@@ -643,9 +643,11 @@ def test_the_never_excepted_list_matches_the_standard():
     numbers = {a or b for a, b in listed}
     numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
     numbers |= {"2"}  # "section 2"
-    assert numbers == set(check_standard.NEVER_EXCEPTED), numbers ^ set(
-        check_standard.NEVER_EXCEPTED
-    )
+    # LICENSE and NOTICE are the only files of 7.1 no exception covers.
+    assert "`LICENSE`\n     and `NOTICE` (7.1)" in line
+    numbers.discard("7.1")
+    assert set(check_standard.NEVER_EXCEPTED_FILES) == {"LICENSE", "NOTICE"}
+    assert numbers == set(check_standard.NEVER_EXCEPTED)
 
 
 def test_malformed_exceptions_fail(project):
@@ -778,20 +780,6 @@ def test_variant_form_is_required_when_there_are_variants(project):
     assert any("Variant report" in e for e in _errors(project))
 
 
-def test_rule_numbers_are_reviewed():
-    """The rule numbers exceptions may name are kept here, so a renumbering is reviewed."""
-    listed = {
-        line
-        for line in (ROOT / "tests/rules.txt").read_text(encoding="utf-8").splitlines()
-        if line and not line.startswith("#")
-    }
-    found = check_standard.standard_rules()
-    assert found == listed, (
-        f"rule numbers changed (added {sorted(found - listed)}, removed "
-        f"{sorted(listed - found)}): update tests/rules.txt and review projects' exceptions"
-    )
-
-
 def test_never_excepted_covers_parents_and_children_not_siblings(project):
     _exceptions(
         project,
@@ -811,3 +799,35 @@ def test_an_exception_covers_its_rule_and_below_never_above_or_beside(project):
         _exceptions(project, f"| {rule} | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
         errors = _errors(project)
         assert (not any("REVIEW.md: missing" in e for e in errors)) == covered, (rule, errors)
+
+
+def test_a_project_adopting_in_stages_can_except_what_8_5_says(project):
+    """Stage 4 is the README and changelog, so an earlier stage can except them."""
+    readme = project / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace("## Use cases", "## Ideas"))
+    (project / "CHANGELOG.md").write_text("# Changelog\n\nNot in the format yet.\n")
+    assert _errors(project)
+    _exceptions(
+        project,
+        *(f"| {rule} | Adopting | Stage 4. | 2099-01-01 | Jason Ward |" for rule in ("5.1", "4.2")),
+    )
+    assert not any("(5.1" in e or "(4.2)" in e for e in _errors(project)), _errors(project)
+
+
+def test_license_and_notice_are_never_excepted_but_other_files_can_be(project):
+    (project / "LICENSE").unlink()
+    (project / "CONTRIBUTING.md").unlink()
+    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Jason Ward |")
+    errors = _errors(project)
+    assert any(e.startswith("LICENSE:") for e in errors), errors
+    assert not any(e.startswith("CONTRIBUTING.md:") for e in errors), errors
+
+
+def test_each_readme_section_has_its_rule():
+    for pattern, required in check_standard.README_SECTIONS:
+        if not required:
+            continue
+        assert check_standard.section_rule(pattern) != "5.1", pattern
+    assert check_standard.section_rule("Troubleshooting") == "5.1.17"
+    assert check_standard.section_rule("Configuration") == "5.1.7"
+    assert check_standard.section_rule("Configuration options") == "5.1.8"

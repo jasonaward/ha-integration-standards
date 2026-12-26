@@ -1048,7 +1048,8 @@ work is committed as it goes.
    workflow's safeguards, and, when releasing, the audit report and no `TODO`. Warnings
    flag a few **should** rules, and `TODO`s, which a release can't have. Rules that need
    judgment, such as whether a quality-scale claim is true, are for the audit (4.3.4),
-   not the check.
+   not the check. [`RULES.md`](RULES.md) lists every rule and how it's verified; passing
+   the check never means that every rule is met.
 2. **This standard's version** follows section 4.1, without betas, and stays at `0.x`:
    MINOR for a new or stricter rule or new standard text, PATCH for wording. A version is
    published when its tag (`v0.2.0`) exists; until then it may still be corrected.
@@ -1058,7 +1059,9 @@ work is committed as it goes.
    for the project to fill in. Projects adopt a new version through a reviewed update
    that changes `.standard-version` and the commit their workflows pin together; the
    check fails if they differ, and a pull request can't lower `.standard-version`. Each
-   version's **Action needed:** bullets list what projects change, as steps.
+   version's **Action needed:** bullets list what projects change, as steps, each naming
+   its rules and its kind: `template` (brought in by `copier update`), `code` (the
+   project's own files, changed by hand) or `settings` (done by the maintainer, 7.4).
 4. **Exceptions.** A must rule that a project can't meet, or can't meet yet, is a row in
    `docs/exceptions.md`:
 
