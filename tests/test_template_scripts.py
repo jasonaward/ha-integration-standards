@@ -42,6 +42,9 @@ def test_ha_python_follows_the_release_a_job_installs():
     pinned = "homeassistant==2026.3.1 pytest-homeassistant-custom-component>=0.13"
     assert ha_python.target(pinned, True, PYPI) == "2026.3.1"
     assert ha_python.target("pytest-homeassistant==2026.3.1", False, PYPI) == "2026.3.1"
+    extra = "pytest-homeassistant[bluetooth]"
+    assert ha_python.target(f"{extra}==2026.3.1 -r x", False, PYPI) == "2026.3.1"
+    assert ha_python.target(f"{extra} -r x", False, PYPI) == "2026.12.1"
     assert ha_python.lowest_python(">=3.15.0") == (3, 15)
     with pytest.raises(ValueError):
         ha_python.lowest_python("")

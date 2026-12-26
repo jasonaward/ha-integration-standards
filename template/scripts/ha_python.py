@@ -16,7 +16,7 @@ import sys
 import urllib.request
 
 PYPI = "https://pypi.org/pypi/homeassistant/json"
-PINNED = re.compile(r"(?:^|\s)(?:pytest-)?homeassistant==(\d{4}\.\d+\.\d+(?:b\d+)?)")
+PINNED = re.compile(r"(?:^|\s)(?:pytest-)?homeassistant(?:\[[\w,-]+\])?==(\d{4}\.\d+\.\d+(?:b\d+)?)")
 
 
 def version_key(version: str) -> tuple[int, int, int, float]:

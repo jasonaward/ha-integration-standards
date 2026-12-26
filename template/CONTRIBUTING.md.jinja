@@ -45,7 +45,7 @@ public issue.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+pip install "pytest-homeassistant[bluetooth]" -r requirements_test.txt -r requirements_ci.txt
 pytest -q --cov=custom_components --cov-report=json
 python scripts/check_coverage.py coverage.json 95
 ruff check . && ruff format --check .

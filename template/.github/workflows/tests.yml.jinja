@@ -58,9 +58,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Home Assistant's own test package, at the latest stable release.
+          # Home Assistant's own test package, at the latest stable release. Its fixtures
+          # patch the Bluetooth libraries, and its bluetooth extra pins the versions they
+          # fit; without it, a newer release of one fails every test.
           - name: latest Home Assistant
-            packages: pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+            packages: pytest-homeassistant[bluetooth] -r requirements_test.txt -r requirements_ci.txt
             prerelease: disallow
             coverage: true
             types: true
@@ -70,13 +72,13 @@ jobs:
           # ">=0.13" makes a version with no build fail, instead of pip quietly falling back
           # to a years-old build that can't run on Python 3.14.
           - name: minimum supported ({{ minimum_ha }})
-            packages: {% if min_new %}pytest-homeassistant=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component>=0.13 -r requirements_test.txt{% endif %}{% raw %}
+            packages: {% if min_new %}pytest-homeassistant[bluetooth]=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component>=0.13 -r requirements_test.txt{% endif %}{% raw %}
             prerelease: disallow
             coverage: true
             types: false
           # The latest beta: an early warning of breaking changes.
           - name: latest beta
-            packages: pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+            packages: pytest-homeassistant[bluetooth] -r requirements_test.txt -r requirements_ci.txt
             prerelease: allow
             coverage: false
             types: false

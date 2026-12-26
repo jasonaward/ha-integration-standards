@@ -106,8 +106,8 @@ safeguards, license and Home Assistant's own rules can't be excepted. Dated fact
 - No polling-interval option (`appropriate-polling`): the project fixes the interval;
   users who want fewer reads turn off polling and use an automation with **Update
   entity**, and requested reads still respect the minimum time between reads.
-- CI: tests with Home Assistant's own `pytest-homeassistant` on the latest stable
-  release (and, _should_, weekly on the latest beta); on the minimum version, with the
+- CI: tests with Home Assistant's own `pytest-homeassistant[bluetooth]` (the extra pins
+  libraries its fixtures patch) on the latest stable release (and, _should_, weekly on the latest beta); on the minimum version, with the
   retired `pytest-homeassistant-custom-component` build if the minimum is before
   2026.11, helpers imported through `tests/ha_test.py`; above 95% line coverage in every
   module, on the minimum and the latest version, excluding only version code marked

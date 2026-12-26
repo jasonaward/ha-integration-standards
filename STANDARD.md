@@ -125,7 +125,8 @@ they don't cover.
    - tests on the minimum Home Assistant version and on the latest stable release, with
      Home Assistant's own test package,
      [`pytest-homeassistant`](https://github.com/home-assistant/core/tree/dev/packages/pytest-homeassistant),
-     at the matching version. It exists from 2026.11; for a minimum before that, the
+     at the matching version, installed with its `bluetooth` extra, which pins the
+     libraries its fixtures patch. It exists from 2026.11; for a minimum before that, the
      retired `pytest-homeassistant-custom-component` build for that version is used, and
      the tests import helpers through one small shim that works with either. CI shows
      which versions it tested; the README claims no more than that;

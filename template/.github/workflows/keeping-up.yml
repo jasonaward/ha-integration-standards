@@ -50,7 +50,7 @@ jobs:
           PRE: ${{ matrix.pre }}
           KEEPING_UP_DEPRECATIONS: ${{ runner.temp }}/deprecations.txt
         run: |
-          pip install $PRE pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+          pip install $PRE "pytest-homeassistant[bluetooth]" -r requirements_test.txt -r requirements_ci.txt
           pytest -q
       - name: Record the result
         env:
