@@ -1,0 +1,43 @@
+#!/bin/sh
+# Install the workbench hooks in a working copy, so every commit is pushed there.
+# Usage: [WORKBENCH_IDENTIFIERS=/path/outside/repos/list] scripts/setup.sh /path/to/project [project-name]
+set -eu
+url=${WORKBENCH_URL:-https://github.com/jasonaward/workbench}
+repo=$(cd "$1" && git rev-parse --show-toplevel)
+project=${2:-$(basename "$repo")}
+here=$(cd "$(dirname "$0")/.." && pwd)
+if [ "$repo" = "$here" ]; then
+  echo "workbench: this is the workbench itself; set up a project's working copy instead." >&2
+  exit 1
+fi
+git -C "$repo" remote get-url workbench >/dev/null 2>&1 \
+  && git -C "$repo" remote set-url workbench "$url" \
+  || git -C "$repo" remote add workbench "$url"
+git -C "$repo" config workbench.project "$project"
+hooks=$(git -C "$repo" rev-parse --git-path hooks)
+case $hooks in /*) ;; *) hooks="$repo/$hooks" ;; esac
+mkdir -p "$hooks"
+cp "$here/scripts/hooks/pre-commit" "$here/scripts/hooks/workbench-push" "$hooks/"
+for hook in post-commit post-rewrite post-merge; do
+  printf '#!/bin/sh\nexec "$(dirname "$0")/workbench-push"\n' >"$hooks/$hook"
+done
+chmod +x "$hooks/pre-commit" "$hooks/workbench-push" "$hooks/post-commit" "$hooks/post-rewrite" "$hooks/post-merge"
+echo "workbench: $repo pushes to $url as $project/<branch> after every commit"
+# Push every branch now, so the workbench has them from the start.
+for branch in $(git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads); do
+  git -C "$repo" push --quiet --force workbench "refs/heads/$branch:refs/heads/$project/$branch" \
+    && echo "workbench: pushed $project/$branch" \
+    || echo "workbench: WARNING: push of $project/$branch failed; it's UNCONFIRMED." >&2
+done
+# The private identifier list (6.1.4), kept outside every repository.
+if [ -n "${WORKBENCH_IDENTIFIERS:-}" ]; then
+  if [ -r "$WORKBENCH_IDENTIFIERS" ]; then
+    git -C "$repo" config workbench.identifiers "$WORKBENCH_IDENTIFIERS"
+    echo "workbench: identifiers are checked against $WORKBENCH_IDENTIFIERS"
+  else
+    echo "workbench: WARNING: $WORKBENCH_IDENTIFIERS can't be read; identifiers aren't checked." >&2
+  fi
+elif [ -z "$(git -C "$repo" config workbench.identifiers || true)" ]; then
+  echo "workbench: WARNING: identifiers aren't checked: set WORKBENCH_IDENTIFIERS to the list's path" >&2
+  echo "workbench:   and run setup again, or: git -C $repo config workbench.identifiers <path>" >&2
+fi

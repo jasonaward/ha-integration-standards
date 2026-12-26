@@ -18,6 +18,10 @@ document them; it isn't a warranty, guarantee or commitment to any user.
 - [`skills/ha-integration-standards/`](skills/ha-integration-standards/SKILL.md): a
   Claude skill that applies the standard when working on a project that has adopted it.
 - [`check/check_standard.py`](check/check_standard.py): the shared check (section 8).
+- [`maintainer/`](maintainer/): the template for the maintainer's private repository,
+  which runs the weekly report, the security report and the check-in (section 7.6).
+- [`workbench/`](workbench/): the template for the maintainer's private workbench, to
+  which every commit of every project is pushed as it's made (section 7.8).
   Errors are must rules that aren't met; warnings are a few _should_ rules, and `TODO`s
   that a release can't have.
 - [`template/`](template) and [`copier.yml`](copier.yml): a
@@ -32,6 +36,18 @@ document them; it isn't a warranty, guarantee or commitment to any user.
    standard.
 2. When the standard changes, its version changes (section 8), and projects adopt the
    new version through a reviewed update.
+3. A must rule a project can't meet, or can't meet yet, is recorded in
+   `docs/exceptions.md` with its reason and a date to review it (section 8.4). Some
+   rules, such as privacy and security, can't be excepted.
+4. AI coding assistants use the skill, and leave the decisions in section 8.6 to the
+   maintainer.
+
+### Adopting it in an existing project
+
+Section 8.5: decide whether the project restarts as a new repository (not yet published)
+or adopts in place (published), then adopt in one step or in stages, starting with
+privacy and security, with `Adopting` exceptions, each with the date you expect it,
+until each stage is done. Users' domains, unique IDs and entity IDs don't change.
 
 ### Starting a new project
 

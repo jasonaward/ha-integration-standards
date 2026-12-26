@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "23 6 * * 2" # weekly, including the latest Home Assistant beta
+    - cron: "23 6 * * *" # daily, including the newest Home Assistant release and beta (7.5)
   workflow_dispatch:
   workflow_call: # the release workflow runs these first
 
@@ -27,6 +27,29 @@ jobs:
       - name: Formatting
         run: ruff format --check .
 
+  # Dependabot doesn't read manifest.json, so the integration's requirements, and
+  # everything they install, are checked here for known vulnerabilities (6.2.4). Weekly
+  # too, so a new advisory shows even when nothing changes.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install "$(grep -E '^pip-audit==' requirements_ci.txt)"
+      - name: Newer versions of the manifest's requirements
+        run: python scripts/check_requirements.py "$RUNNER_TEMP/requirements-manifest.txt"
+      - name: Known vulnerabilities in the manifest's requirements
+        run: |
+          if [ -s "$RUNNER_TEMP/requirements-manifest.txt" ]; then
+            pip-audit --strict --requirement "$RUNNER_TEMP/requirements-manifest.txt"
+          else
+            echo "The manifest has no requirements."
+          fi
+
   pytest:
     runs-on: ubuntu-latest
     # A failure against the beta is a warning to act on, not a broken build.
@@ -35,9 +58,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Home Assistant's own test package, at the latest stable release.
+          # Home Assistant's own test package, at the latest stable release. Its fixtures
+          # patch the Bluetooth libraries, and its bluetooth extra pins the versions they
+          # fit; without it, a newer release of one fails every test.
           - name: latest Home Assistant
-            packages: pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+            packages: pytest-homeassistant[bluetooth] -r requirements_test.txt -r requirements_ci.txt
             prerelease: disallow
             coverage: true
             types: true
@@ -47,13 +72,13 @@ jobs:
           # ">=0.13" makes a version with no build fail, instead of pip quietly falling back
           # to a years-old build that can't run on Python 3.14.
           - name: minimum supported ({{ minimum_ha }})
-            packages: {% if min_new %}pytest-homeassistant=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component>=0.13 -r requirements_test.txt{% endif %}{% raw %}
+            packages: {% if min_new %}pytest-homeassistant[bluetooth]=={{ minimum_ha }} -r requirements_test.txt -r requirements_ci.txt{% else %}homeassistant=={{ minimum_ha }} pytest-homeassistant-custom-component>=0.13 -r requirements_test.txt{% endif %}{% raw %}
             prerelease: disallow
             coverage: true
             types: false
           # The latest beta: an early warning of breaking changes.
           - name: latest beta
-            packages: pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+            packages: pytest-homeassistant[bluetooth] -r requirements_test.txt -r requirements_ci.txt
             prerelease: allow
             coverage: false
             types: false
@@ -62,9 +87,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The Python version Home Assistant requires for this job's release, from PyPI, so
+      # the tests follow Home Assistant when it moves to a newer Python (7.5.1).
+      - name: Python version Home Assistant requires
+        id: python
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          PRERELEASE: ${{ matrix.prerelease }}
+        run: |
+          pre=""
+          if [ "$PRERELEASE" = "allow" ]; then pre="--pre"; fi
+          echo "version=$(python3 scripts/ha_python.py $pre "$PACKAGES")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ steps.python.outputs.version }}
       - env:
           PACKAGES: ${{ matrix.packages }}
           PRERELEASE: ${{ matrix.prerelease }}

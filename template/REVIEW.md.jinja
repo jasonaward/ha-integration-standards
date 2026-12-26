@@ -1,0 +1,74 @@
+# Review checklist
+
+Every reviewer of a pull request, person or AI, works from this list (standard 6.7). Report
+problems with their severity (critical, major, minor), each with the file and line; don't
+approve, summarize or praise. Leave alone what tools already check: formatting, lint,
+types, imports, coverage.
+
+## Security and privacy
+
+- Passwords, tokens, keys or credentials can't reach a log message at any level,
+  diagnostics, an exception message or an issue (6.1).
+- Full device IDs, serial numbers, MAC addresses, emails, Wi-Fi names, names and
+  locations are left out or shortened in logs and diagnostics (6.1).
+- TLS is verified; nothing turns certificate checks off.
+- Data from the device or service is treated as untrusted: parsing can't crash, loop or
+  allocate without bound, and values are checked before use (6.6.3).
+- No text from outside reaches a shell command, a file path or a template unescaped.
+- No new dependency without a reason in the pull request (6.2.4).
+
+## Home Assistant
+
+- No blocking I/O or `time.sleep` in the event loop; blocking calls go through an
+  executor.
+- Unique IDs and entity IDs don't change for existing users; a change that needs them to
+  has a migration (6.3).
+- User-facing text is in `translations/en.json`, not in code.
+- Errors raised from actions are Home Assistant's (`HomeAssistantError` and its
+  subclasses), with translation keys.
+- Home Assistant's own [review guide](https://developers.home-assistant.io/docs/core/pr_review_guide)
+  and the [integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/rules)
+  rules the integration claims.
+
+## Resilience (6.5)
+
+- Every request has a time limit.
+- Repeated failures back off, to a stated limit; failed sign-in starts re-authentication.
+- Requests don't overlap where the device or service can't take that.
+- A change shows only once the device or service confirms it.
+- Unloading stops timers, tasks and connections.
+
+{%- if changes != 'read' %}
+## Changes (6.6)
+
+- Every change the integration can make is in the test plan, with what it can change.
+- The write test saves the state first, restores it afterwards and after a restart
+  partway through, and runs only after the user confirms its warning.
+{%- if changes == 'irreversible' %}
+- Changes that can't be undone are never made by the write test, by a retry, or without
+  the user asking for them.
+{%- endif %}
+{%- endif %}
+{%- if variants %}
+
+## Untested variants (6.8)
+
+- New fields, models, firmware or versions update the known variants and known shapes,
+  and the README's `### Tested`, together.
+- Differences from the known shapes are logged without values that could be private.
+{%- if changes != 'read' %}
+- On an untested variant, changes stay off until the user turns on the option.
+{%- endif %}
+{%- endif %}
+
+## Tests (6.6)
+
+- Every change of behavior has a test, including its failure paths.
+- Tests use made-up values, never real ones, except recorded responses that have been
+  redacted (6.6.4).
+- The test plan, `docs/testing.md`, changes with the code.
+
+## {{ product }}
+
+- TODO: anything specific to this {{ device }}{% if cloud %} or service{% endif %} that a reviewer should check, such
+  as its limits or what must never be sent to it.

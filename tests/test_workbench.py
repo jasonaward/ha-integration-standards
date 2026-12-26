@@ -1,0 +1,329 @@
+"""The workbench scripts (7.8): every commit is pushed, secrets are refused, restores work."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+WORKBENCH = Path(__file__).resolve().parent.parent / "workbench"
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+
+
+def _git(cwd: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=env, check=True, capture_output=True, text=True
+    ).stdout
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict[str, str]:
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    return {
+        **os.environ,
+        "WORKBENCH_URL": str(remote),
+        "HOME": str(tmp_path),
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "test@example.com",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "test@example.com",
+        "GIT_CONFIG_GLOBAL": str(tmp_path / "gitconfig"),
+    }
+
+
+@pytest.fixture
+def project(tmp_path: Path, env: dict[str, str]) -> Path:
+    path = tmp_path / "ha-acme-heater"
+    path.mkdir()
+    _git(path, "init", "-q", "-b", "main", env=env)
+    (path / "README.md").write_text("# Acme Heater\n")
+    _git(path, "add", "README.md", env=env)
+    _git(path, "commit", "-q", "-m", "First", env=env)
+    _git(path, "branch", "wip", env=env)
+    return path
+
+
+def _setup(project: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sh", str(WORKBENCH / "scripts/setup.sh"), str(project)],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _remote_branches(env: dict[str, str]) -> dict[str, str]:
+    out = subprocess.run(
+        ["git", "ls-remote", "--heads", env["WORKBENCH_URL"]],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return {
+        ref.removeprefix("refs/heads/"): sha
+        for sha, ref in (line.split() for line in out.splitlines())
+    }
+
+
+def test_setup_pushes_every_branch(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    assert set(_remote_branches(env)) == {"ha-acme-heater/main", "ha-acme-heater/wip"}
+
+
+def test_every_commit_is_pushed(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    (project / "CHANGELOG.md").write_text("# Changelog\n")
+    _git(project, "add", "CHANGELOG.md", env=env)
+    _git(project, "commit", "-q", "-m", "Second", env=env)
+    head = _git(project, "rev-parse", "HEAD", env=env).strip()
+    assert _remote_branches(env)["ha-acme-heater/main"] == head
+
+
+@pytest.mark.parametrize(
+    "name", [".env", "config/secrets.yaml", "id_ed25519", "private-identifiers.txt"]
+)
+def test_secrets_are_refused(project: Path, env: dict[str, str], name: str) -> None:
+    _setup(project, env)
+    (project / name).parent.mkdir(parents=True, exist_ok=True)
+    (project / name).write_text("x\n")
+    _git(project, "add", name, env=env)
+    result = subprocess.run(
+        ["git", "commit", "-q", "-m", "Oops"], cwd=project, env=env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "refusing to commit" in result.stderr
+
+
+def test_setup_refuses_the_workbench_itself(tmp_path: Path, env: dict[str, str]) -> None:
+    copy = tmp_path / "workbench"
+    shutil.copytree(WORKBENCH, copy)
+    _git(copy, "init", "-q", env=env)
+    result = subprocess.run(
+        ["sh", str(copy / "scripts/setup.sh"), str(copy)], env=env, capture_output=True, text=True
+    )
+    assert result.returncode != 0
+    assert "the workbench itself" in result.stderr
+
+
+def test_restore_brings_back_every_branch(
+    tmp_path: Path, project: Path, env: dict[str, str]
+) -> None:
+    _setup(project, env)
+    restored = tmp_path / "restored"
+    subprocess.run(
+        ["sh", str(WORKBENCH / "scripts/restore.sh"), "ha-acme-heater", "main", str(restored)],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    branches = _git(restored, "for-each-ref", "--format=%(refname:short)", "refs/heads", env=env)
+    assert set(branches.split()) == {"main", "wip"}
+    assert _git(restored, "config", "workbench.project", env=env).strip() == "ha-acme-heater"
+    for hook in ("pre-commit", "post-commit", "post-rewrite", "post-merge"):
+        assert (restored / ".git/hooks" / hook).exists(), hook
+    # No upstream, so nothing pushes anywhere the hooks don't send it.
+    upstream = subprocess.run(
+        ["git", "rev-parse", "--abbrev-ref", "main@{upstream}"],
+        cwd=restored,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert upstream.returncode != 0
+
+
+def _commit(project: Path, env: dict[str, str], name: str, text: str, *args: str):
+    (project / name).write_text(text)
+    _git(project, "add", name, env=env)
+    return subprocess.run(
+        ["git", "commit", "-q", "-m", f"Add {name}", *args],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _head(project: Path, env: dict[str, str]) -> str:
+    return _git(project, "rev-parse", "HEAD", env=env).strip()
+
+
+def test_amend_and_rebase_are_pushed(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    _commit(project, env, "a.txt", "a\n")
+    _git(project, "commit", "-q", "--amend", "-m", "Amended", env=env)
+    assert _remote_branches(env)["ha-acme-heater/main"] == _head(project, env)
+    _git(project, "switch", "-q", "wip", env=env)
+    _commit(project, env, "b.txt", "b\n")
+    _git(project, "rebase", "-q", "main", env=env)
+    assert _remote_branches(env)["ha-acme-heater/wip"] == _head(project, env)
+
+
+def test_detached_head_warns(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    _git(project, "switch", "-q", "--detach", env=env)
+    result = _commit(project, env, "c.txt", "c\n")
+    assert result.returncode == 0
+    assert "isn't pushed" in result.stderr
+
+
+def test_a_failed_push_is_unconfirmed(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    _git(project, "remote", "set-url", "workbench", str(project.parent / "gone.git"), env=env)
+    result = _commit(project, env, "d.txt", "d\n")
+    assert result.returncode == 0  # a hook can't undo the commit
+    assert "UNCONFIRMED" in result.stderr
+    status = subprocess.run(
+        ["sh", str(WORKBENCH / "scripts/status.sh"), str(project)],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert status.returncode != 0
+
+
+def test_status_confirms_and_flags(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    status = [
+        "sh",
+        str(WORKBENCH / "scripts/status.sh"),
+        str(project),
+    ]
+    ok = subprocess.run(status, env=env, capture_output=True, text=True)
+    assert ok.returncode == 0 and "UNCONFIRMED" not in ok.stdout
+    _git(project, "branch", "later", env=env)  # never pushed: no commit since
+    flagged = subprocess.run(status, env=env, capture_output=True, text=True)
+    assert flagged.returncode == 1
+    assert "UNCONFIRMED  later" in flagged.stdout
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nabc\n",  # split, so this file passes
+        "token = ghp_" + "a1B2" * 9 + "\n",
+        "key = github_pat_" + "x" * 50 + "\n",
+        "aws = AKIA" + "ABCDEFGHIJKLMNOP" + "\n",
+    ],
+    ids=["private-key", "github-token", "github-pat", "aws"],
+)
+def test_secret_content_is_refused(project: Path, env: dict[str, str], text: str) -> None:
+    _setup(project, env)
+    result = _commit(project, env, "notes.md", "# Notes\n" + text)
+    assert result.returncode != 0
+    assert "notes.md:2" in result.stderr
+
+
+def test_private_identifiers_are_refused_without_printing_them(
+    tmp_path: Path, project: Path, env: dict[str, str]
+) -> None:
+    _setup(project, env)
+    identifiers = tmp_path / "private-identifiers.txt"
+    identifiers.write_text("Zebulon Quux\nAA:BB:CC:00:11:22\n")
+    _git(project, "config", "workbench.identifiers", str(identifiers), env=env)
+    result = _commit(project, env, "report.md", "# Report\n\nOwner: zebulon quux\n")
+    assert result.returncode != 0
+    assert "report.md:3" in result.stderr
+    assert "zebulon" not in result.stderr.lower()
+    _git(project, "restore", "--staged", "report.md", env=env)
+    clean = _commit(project, env, "readme2.md", "# Nothing private\n")
+    assert clean.returncode == 0, clean.stderr
+
+
+def _status(project: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["sh", str(WORKBENCH / "scripts/status.sh"), str(project), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_status_flags_uncommitted_work(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    (project / "draft.md").write_text("not committed\n")
+    result = _status(project, env)
+    assert result.returncode == 1
+    assert "UNCOMMITTED  1 file(s)" in result.stdout
+
+
+def test_status_lists_and_prunes_branches_only_in_the_workbench(
+    project: Path, env: dict[str, str]
+) -> None:
+    _setup(project, env)
+    _git(project, "branch", "-D", "wip", env=env)
+    listed = _status(project, env)
+    assert listed.returncode == 0  # nothing local is at risk
+    assert "extra        wip" in listed.stdout
+    pruned = _status(project, env, "--prune")
+    assert "pruned       wip" in pruned.stdout
+    assert "ha-acme-heater/wip" not in _remote_branches(env)
+
+
+def test_status_says_when_the_workbench_cant_be_reached(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    _git(project, "remote", "set-url", "workbench", str(project.parent / "gone.git"), env=env)
+    result = _status(project, env)
+    assert result.returncode == 2
+    assert "can't reach the workbench" in result.stderr
+
+
+def test_identifier_list_is_plain_text_and_skips_blanks(
+    tmp_path: Path, project: Path, env: dict[str, str]
+) -> None:
+    _setup(project, env)
+    identifiers = tmp_path / "private-identifiers.txt"
+    identifiers.write_text("# my list\n\n   \n  Zebulon Quux  \nq.u+u(x)*\n")
+    _git(project, "config", "workbench.identifiers", str(identifiers), env=env)
+    # Blank lines and comments match nothing, so ordinary text passes.
+    clean = _commit(project, env, "plain.md", "# Plain\n\nNothing here.\nqXuux\n")
+    assert clean.returncode == 0, clean.stderr
+    # Punctuation is matched literally, not as a pattern; several values, several hunks.
+    (project / "plain.md").write_text("# Plain\n\nq.u+u(x)* here\nNothing here.\nqXuux\n")
+    _git(project, "add", "plain.md", env=env)
+    result = _commit(project, env, "other.md", "a\nb\nZEBULON QUUX\n")
+    assert result.returncode != 0
+    assert "plain.md:3" in result.stderr and "other.md:3" in result.stderr
+    assert "zebulon" not in result.stderr.lower() and "q.u+u" not in result.stderr
+
+
+def test_restore_keeps_identifier_screening(
+    tmp_path: Path, project: Path, env: dict[str, str]
+) -> None:
+    _setup(project, env)
+    identifiers = tmp_path / "private-identifiers.txt"
+    identifiers.write_text("Zebulon Quux\n")
+    restored = tmp_path / "restored"
+    run = subprocess.run(
+        ["sh", str(WORKBENCH / "scripts/restore.sh"), "ha-acme-heater", "main", str(restored)],
+        env={**env, "WORKBENCH_IDENTIFIERS": str(identifiers)},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "identifiers are checked" in run.stdout
+    assert _git(restored, "config", "workbench.identifiers", env=env).strip() == str(identifiers)
+
+
+def test_setup_warns_when_identifiers_arent_checked(project: Path, env: dict[str, str]) -> None:
+    assert "identifiers aren't checked" in _setup(project, env).stderr
+
+
+def test_a_failed_prune_is_reported(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    _git(project, "branch", "-D", "wip", env=env)
+    hook = Path(env["WORKBENCH_URL"]) / "hooks/pre-receive"
+    hook.write_text("#!/bin/sh\necho 'deletes refused' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    result = _status(project, env, "--prune")
+    assert result.returncode == 1
+    assert "FAILED       wip" in result.stderr
+    assert "ha-acme-heater/wip" in _remote_branches(env)

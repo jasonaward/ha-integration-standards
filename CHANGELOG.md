@@ -6,8 +6,9 @@
   into a library on PyPI, drop `strings.json` and any polling-interval option, set the
   minimum Home Assistant version to 2026.3.1 or later, adopt the new test tools,
   `requirements_ci.txt`, `hacs.json` keys, changelog format, README text and sections and
-  release workflow, list the two new quality-scale rules, and pin the check to this
-  version. (0.1.0 was never tagged, so no project runs its check.)
+  release workflow, list the two new quality-scale rules, add the test plan and
+  `REVIEW.md` (and, where there can be untested variants, the "Variant report" form),
+  and pin the check to this version. (0.1.0 was never tagged, so no project runs its check.)
 - **Home Assistant's rules first, read as written**: quality-scale claims hold against the
   rule's current text, not by a technicality, and `exempt` only under the rule's own
   exception; a rule a third-party library blocks stays `todo`. The few rules written for
@@ -32,7 +33,8 @@
   frontend; the installation section is marked for the Marketplace to leave out.
 - **Domain**: never one of Home Assistant's own integrations, checked by a test.
 - **Tests**: Home Assistant's own `pytest-homeassistant` replaces the retired
-  `pytest-homeassistant-custom-component` (kept only for minimum versions before 2026.11);
+  `pytest-homeassistant-custom-component` (kept only for minimum versions before 2026.11),
+  installed with its `bluetooth` extra;
   the latest stable release is really tested, and _should_, the latest beta weekly;
   tests fail when Home Assistant reports a deprecated use by the project's code, through
   its frame helper or a deprecated constant's logger; CI tools and test requirements
@@ -84,6 +86,70 @@
   integration and tests; `copier update` brings in later template changes. This
   repository's CI checks that every test job of a generated project can install, and
   that a generated project's tests pass and catch a deprecated constant.
+- **Scope**: the standard covers testing, maintenance and retirement, and the outcomes
+  code must reach; where the right values depend on the device or service, the project
+  states its own.
+- **Exceptions**: _Applies when_ marks rules for some projects only; a must a project
+  can't meet is recorded in `docs/exceptions.md`, as Permanent, Temporary or Adopting,
+  with why it isn't met and the date the maintainer expects it, approved by the
+  maintainer; the check turns excepted errors into notices, and each audit gives a
+  verdict on every exception; privacy, security, identity, release safeguards, license
+  and Home Assistant's own rules can't be excepted.
+- **Resilience**: time limits on every request, back-off, no overlapping requests where
+  the device can't take them, confirmed writes, and a clean unload, with values the
+  project states.
+- **General by design**: nothing in the standard, template, check or skill is specific to
+  one integration; what is goes in the project's own files.
+- **Testing**: tests follow what each capability can change (reads only, changes it can
+  undo, changes it can't undo). A test plan; failure paths tested; a live test before
+  any version whose change could affect the device or service, recorded in the audit's
+  `Live test:` line with the build's hash. _Should_: recorded responses, system health,
+  an on-demand write test that restores what it changes, a live-test script,
+  release-package tests, and a canary.
+- **Untested variants**: the test plan names what identifies a variant; every response
+  is compared with the expected shapes, with differences logged and raised as repair
+  issues; owners verify with a "Variant report" form, which makes a variant "Likely to
+  work", while only a live test makes it "Tested". _Should_: changes stay off on an
+  untested variant until the user turns on a warned option.
+- **Workbench**: every commit, amend, rebase and merge is pushed to a private
+  workbench, with secrets and private identifiers refused, and unconfirmed or
+  uncommitted work shown by `status.sh`.
+- **Repositories**: a lifecycle from private to retired, an end-of-life process, and
+  the maintainer's setup in GitHub and PyPI, which assistants never do.
+- **Privacy check** defined: gitleaks, the email rule, and the maintainer's private list
+  of their own identifiers, over every commit to be published.
+- **Client libraries** declare their dependencies as ranges, never exact pins.
+- **Keeping up with Home Assistant**: daily tests on the newest release and beta, the
+  next Python weekly, deprecations and developer blog posts as issues; nothing merged or
+  changed automatically.
+- **Reports**: a weekly report and a private security report, in a private repository,
+  assigned to the maintainer.
+- **Maintainer check-in**: reminders after 30, 45 and 60 days without activity; a
+  public notice at 90 days, with no security details.
+- **Account security**: passkeys or hardware keys, signed commits, short-lived
+  fine-grained tokens and a quarterly access review; it can't be excepted.
+- **Review**: every change by pull request; an AI reviewer from another model family
+  (_should_); `REVIEW.md`, the checklist every reviewer works from; the release
+  environment needs the maintainer's approval.
+- **Software bill of materials** (_should_): each release attaches an attested
+  `sbom.cdx.json`.
+- **Dependabot** waits 7 days before proposing a new version, and its pull requests are
+  merged by hand, never automatically.
+- **Maintainer repository**: `maintainer/` is the template for the private repository
+  that runs the reports and the check-in.
+- **Benchmark**: OpenSSF Scorecard runs on push and weekly, with a README badge; checks
+  below 10 are fixed or explained in the audit.
+- **Parsing tests**: code that decodes device or service data has property-based tests
+  with Hypothesis.
+- **Adopting in an existing project**: in one step or in stages, safety first, with
+  `Adopting` exceptions in betas only.
+- **AI coding assistants**: how to read the standard, the decisions left to the
+  maintainer, and how to report.
+- **Dependency vulnerabilities**: Dependabot doesn't read `manifest.json`, so a CI job
+  audits the manifest's requirements with pip-audit on every push and weekly, failing on
+  a known vulnerability and warning when a pinned requirement has a newer release; client
+  libraries audit their own dependencies. The README says how dependencies are kept
+  current, and that packages Home Assistant provides are updated with Home Assistant.
 
 ## 0.1.0 (2026-11-19)
 

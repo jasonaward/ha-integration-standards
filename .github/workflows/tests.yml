@@ -58,7 +58,7 @@ jobs:
       - name: Home Assistant's test package, in its own environment
         run: |
           python -m venv "$RUNNER_TEMP/ha"
-          "$RUNNER_TEMP/ha/bin/pip" install pytest-homeassistant
+          "$RUNNER_TEMP/ha/bin/pip" install "pytest-homeassistant[bluetooth]"
       - name: Generated project tests
         run: HA_PYTHON="$RUNNER_TEMP/ha/bin/python" pytest -q tests/test_generated_project.py
 

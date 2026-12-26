@@ -41,7 +41,7 @@ device:
 equipment:
   type: str
   default: "{{ device }}s"
-  help: What could be damaged, for the disclaimer (for example heaters, pool equipment)
+  help: What could be damaged, for the disclaimer (for example heaters and what they're connected to)
 
 description:
   type: str
@@ -78,6 +78,20 @@ integration_type:
   type: str
   default: hub
   choices: [hub, device, service]
+
+changes:
+  type: str
+  default: undoable
+  help: What the integration can change (the standard's 6.6)
+  choices:
+    "It only reads or calculates": read
+    "It makes changes it can undo (commands, settings, schedules)": undoable
+    "Some changes can't be undone (messages, orders, spending, deletions)": irreversible
+
+variants:
+  type: bool
+  default: "{{ iot_class != 'calculated' }}"
+  help: Could users have a model, firmware, version or plan you haven't tested? (6.8)
 
 minimum_ha:
   type: str

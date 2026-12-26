@@ -25,8 +25,8 @@ VENDOR = {
     "company": "Acme",
     "trademarks": "Acme and HeatPro",
     "device": "heater",
-    "equipment": "heaters, pool equipment",
-    "description": "The Acme Heater is a pool heater with Wi-Fi.",
+    "equipment": "heaters",
+    "description": "The Acme Heater is a heater with Wi-Fi.",
     "website": "https://www.acme.example",
     "first_date": "2026-11-19",
 }
@@ -209,12 +209,14 @@ BREAKS = [
     ("README.md", "See [Acme's website](https://www.acme.example).", "", "website"),
     ("README.md", "### Symptom: ", "### Problem: ", "Symptom"),
     ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov", "not pinned exactly"),
+    (".github/workflows/tests.yml", "pip-audit --strict", "echo --strict", "pip-audit"),
+    ("README.md", "for known vulnerabilities", "for problems", "known vulnerabilities"),
     ("hacs.json", '"hide_default_branch": true', '"hide_default_branch": false', "hide_default"),
     ("hacs.json", '"2026.3.1"', '"2025.12.0"', "2026.3.1 or later"),
     ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
     ("README.md", "Home Assistant 2026.3 or later", "Home Assistant", "minimum version"),
-    ("README.md", "a pool heater with Wi-Fi.", "a pool heater, e.g. a big one.", "e.g."),
-    ("README.md", "a pool heater with Wi-Fi.", "a heater, pump, etc.", "etc."),
+    ("README.md", "a heater with Wi-Fi.", "a heater, e.g. a big one.", "e.g."),
+    ("README.md", "a heater with Wi-Fi.", "a heater, a fan, etc.", "etc."),
     ("NOTICE", "original artwork", "artwork", "brand images are original"),
     (".standard-version", "0.2.0", "0.1.0", "change the two together"),
     (
@@ -311,7 +313,8 @@ def _audit_report(version: str = "0.1.0b1", rules: list[str] | None = None) -> s
         rules = [rule for names in check_standard.QUALITY_SCALE.values() for rule in names]
     header = (
         f"# Audit of {version}\n\nVersion: {version}\nStandard: 0.2.0\nDate: 2026-11-26\n"
-        "Reviewer: an AI agent without the author's context\nContext: the repository only\n\n"
+        "Reviewer: an AI agent without the author's context\nContext: the repository only\n"
+        "Live test: not needed; nothing that runs has changed.\n\n"
     )
     sections = "".join(f"- **{s}**: met.\n" for s in check_standard.standard_sections())
     return header + "".join(f"- {rule}: done. Evidence.\n" for rule in rules) + sections
@@ -559,3 +562,252 @@ class _FixedDate:
         import datetime
 
         return datetime.date(2027, 6, 1)
+
+
+def test_skill_and_changelog_match_the_standards_version():
+    """The skill summarises one version of the standard and changes with it (8.3)."""
+    version = re.search(r"\*\*Version (\d+\.\d+\.\d+)\*\*", (ROOT / "STANDARD.md").read_text())
+    assert version
+    skill = (ROOT / "skills/ha-integration-standards/SKILL.md").read_text()
+    assert f"version **{version[1]}**" in skill
+    changelog = (ROOT / "CHANGELOG.md").read_text()
+    assert changelog.split("\n## ", 1)[1].startswith(version[1])
+
+
+# ------------------------------------------------------------------ exceptions (8.4)
+
+EXCEPTIONS_HEADER = (
+    "| Rule | Kind | Why it isn't met | Expected by | Approved |\n|---|---|---|---|---|\n"
+)
+
+
+def _exceptions(project: Path, *rows: str) -> None:
+    (project / "docs/exceptions.md").write_text(
+        "# Exceptions\n\n" + EXCEPTIONS_HEADER + "".join(r + "\n" for r in rows)
+    )
+
+
+def test_an_exception_turns_an_error_into_a_notice(project):
+    (project / "REVIEW.md").unlink()
+    assert any("REVIEW.md: missing (6.7.2)" in e for e in _errors(project))
+    _exceptions(project, "| 6.7.2 | Adopting | Not written yet. | 2099-01-01 | Jason Ward |")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("REVIEW.md" in n and "Adopting" in n for n in report.notices)
+
+
+def test_an_exception_past_its_date_fails(project):
+    (project / "REVIEW.md").unlink()
+    _exceptions(project, "| 6.7.2 | Adopting | Not written yet. | 2020-01-01 | Jason Ward |")
+    errors = _errors(project)
+    assert any("expected by 2020-01-01" in e for e in errors), errors
+    assert any("REVIEW.md: missing" in e for e in errors), errors
+
+
+def test_some_rules_cant_be_excepted(project):
+    _exceptions(
+        project,
+        "| 6.1.4 | Permanent | Would rather not. | Permanent | Jason Ward |",
+        "| 2.1 | Permanent | Can't be discovered. | Permanent | Jason Ward |",
+        "| 4.3.4 | Temporary | Later. | 2099-01-01 | Jason Ward |",
+    )
+    errors = _errors(project)
+    for rule in ("6.1.4", "2.1", "4.3.4"):
+        assert any(f": {rule} can't be excepted" in e for e in errors), (rule, errors)
+
+
+def test_an_exception_names_one_rule_in_the_standard(project):
+    _exceptions(
+        project,
+        "| 5 | Temporary | All of section 5. | 2099-01-01 | Jason Ward |",
+        "| 6.6.99 | Temporary | No such rule. | 2099-01-01 | Jason Ward |",
+        "| 2.1 discovery | Permanent | A quality-scale rule. | Permanent | Jason Ward |",
+    )
+    errors = _errors(project)
+    assert any("'5' isn't a rule in the standard" in e for e in errors), errors
+    assert any("'6.6.99' isn't a rule in the standard" in e for e in errors), errors
+    assert any("quality_scale.yaml, never here" in e for e in errors), errors
+
+
+def test_rules_include_subsections_and_numbered_rules():
+    rules = check_standard.standard_rules()
+    assert {"6.6", "6.6.5", "6.8.5", "7.8.1", "8.4", "4.3.4"} <= rules
+    assert "6" not in rules and "8" not in rules
+
+
+def test_the_never_excepted_list_matches_the_standard():
+    text = (ROOT / "STANDARD.md").read_text(encoding="utf-8")
+    line = text[text.index("**Never excepted:**") :]
+    line = line[: line.index("\n   - A release")]
+    listed = set(re.findall(r"\((\d+(?:\.\d+)*)\)|(\d+\.\d+(?:\.\d+)?)", line))
+    numbers = {a or b for a, b in listed}
+    numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
+    numbers |= {"2"}  # "section 2"
+    assert numbers == set(check_standard.NEVER_EXCEPTED), numbers ^ set(
+        check_standard.NEVER_EXCEPTED
+    )
+
+
+def test_malformed_exceptions_fail(project):
+    _exceptions(
+        project,
+        "| 6.7.2 | Someday | Not written yet. | 2099-01-01 | Jason Ward |",
+        "| 6.6.1 | Permanent | Not needed. | 2099-01-01 | Jason Ward |",
+        "| 6.2.6 | Temporary | Waiting. | next year | Jason Ward |",
+        "| 6.5 | Temporary | Waiting. | 2099-01-01 |",
+        "| README | Temporary | Waiting. | 2099-01-01 | Jason Ward |",
+    )
+    errors = _errors(project)
+    for fragment in ("kind 'Someday'", "is 'Permanent'", "'next year'", "5 columns", "'README'"):
+        assert any(fragment in e for e in errors), (fragment, errors)
+
+
+def test_an_exception_for_a_met_rule_warns(project):
+    _exceptions(project, "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("6.7.2 fails now" in w for w in report.warnings), report.warnings
+
+
+def test_a_release_has_no_adopting_exceptions_and_audits_each(project):
+    _no_todo(project)
+    _edit(project, "custom_components/acme_heater/manifest.json", "0.1.0b1", "0.1.0")
+    _edit(project, "CHANGELOG.md", "## 0.1.0b1 (", "## 0.1.0 (")
+    _edit(project, "CHANGELOG.md", ", beta)", ")")
+    (project / "REVIEW.md").unlink()
+    _exceptions(project, "| 6.7.2 | Adopting | Not written yet. | 2099-01-01 | Jason Ward |")
+    (project / "docs/audits/0.1.0.md").write_text(_audit_report("0.1.0"))
+    errors = check_standard.run(project, release=True).errors
+    assert any("can't have Adopting exceptions" in e for e in errors), errors
+    assert any("'## Exceptions' section" in e for e in errors), errors
+    _exceptions(project, "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+    (project / "docs/audits/0.1.0.md").write_text(
+        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.6.1: still needed.\n"
+    )
+    errors = check_standard.run(project, release=True).errors
+    assert any("no verdict on the exception for 6.7.2" in e for e in errors), errors
+    (project / "docs/audits/0.1.0.md").write_text(
+        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.7.2: still needed; evidence.\n"
+    )
+    errors = check_standard.run(project, release=True).errors
+    assert [e for e in errors if "8.4" in e or "REVIEW.md" in e] == [], errors
+
+
+def test_new_files_each_name_their_rule(project):
+    for name, rule in check_standard.REQUIRED_BY_RULE.items():
+        (project / name).unlink()
+        assert any(f"{name}: missing ({rule})" in e for e in _errors(project)), name
+
+
+# --- What the integration can change, and untested variants (6.6, 6.8) ----------------
+
+CALCULATOR = {
+    "domain": "acme_estimate",
+    "product": "Acme Estimate",
+    "device": "estimate",
+    "description": "Acme Estimate works out costs from readings already in Home Assistant.",
+    "website": "https://estimate.example",
+    "iot_class": "calculated",
+    "changes": "read",
+    "first_date": "2026-11-19",
+}
+MESSENGER = {
+    **VENDOR,
+    "domain": "acme_messages",
+    "product": "Acme Messages",
+    "device": "account",
+    "description": "Acme Messages is a messaging service.",
+    "changes": "irreversible",
+}
+
+
+def _plan(project: Path) -> str:
+    return (project / "docs/testing.md").read_text(encoding="utf-8")
+
+
+def test_device_that_changes_things_gets_every_section(vendor):
+    plan = _plan(vendor)
+    for heading in ("## System health", "## Canary", "## Write test", "## Untested variants"):
+        assert heading in plan
+    assert "Changes that can't be undone" not in plan
+    assert (vendor / ".github/ISSUE_TEMPLATE/variant_report.yml").exists()
+    review = (vendor / "REVIEW.md").read_text(encoding="utf-8")
+    assert "## Changes (6.6)" in review and "## Untested variants (6.8)" in review
+    contributing = (vendor / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    assert "### An untested model, firmware, version or plan" in contributing
+
+
+def test_calculation_only_integration_has_no_live_changes(tmp_path):
+    project = _make(tmp_path, CALCULATOR)
+    assert _errors(project) == []
+    plan = _plan(project)
+    for heading in ("## System health", "## Write test", "## Untested variants"):
+        assert heading not in plan
+    assert not (project / ".github/ISSUE_TEMPLATE/variant_report.yml").exists()
+    review = (project / "REVIEW.md").read_text(encoding="utf-8")
+    assert "## Changes (6.6)" not in review and "## Untested variants" not in review
+    assert "untested model" not in (project / "CONTRIBUTING.md").read_text(encoding="utf-8")
+
+
+def test_service_with_changes_it_cant_undo(tmp_path):
+    project = _make(tmp_path, MESSENGER)
+    assert _errors(project) == []
+    plan = _plan(project)
+    assert "**Changes that can't be undone**" in plan
+    assert "It never makes a change that can't be undone." in plan
+    review = (project / "REVIEW.md").read_text(encoding="utf-8")
+    assert "never made by the write test" in review
+    form = (project / ".github/ISSUE_TEMPLATE/variant_report.yml").read_text(encoding="utf-8")
+    assert "Changes you tried" in form
+
+
+@pytest.mark.parametrize("answers", [VENDOR, CALCULATOR, MESSENGER], ids=["device", "calc", "msg"])
+def test_rendered_files_are_clean(tmp_path, answers):
+    project = _make(tmp_path, answers)
+    for path in project.rglob("*"):
+        if path.is_file() and path.suffix in {".md", ".yml", ".yaml", ".json", ".py"}:
+            text = path.read_text(encoding="utf-8")
+            if ".github/workflows" not in str(path):  # GitHub's own ${{ }} belongs there
+                assert "{{" not in text and "{%" not in text, path
+            if path.suffix != ".py":
+                assert "\n\n\n" not in text, path
+
+
+def test_variant_form_is_required_when_there_are_variants(project):
+    (project / ".github/ISSUE_TEMPLATE/variant_report.yml").unlink()
+    assert any("Variant report" in e for e in _errors(project))
+
+
+def test_rule_numbers_are_reviewed():
+    """The rule numbers exceptions may name are kept here, so a renumbering is reviewed."""
+    listed = {
+        line
+        for line in (ROOT / "tests/rules.txt").read_text(encoding="utf-8").splitlines()
+        if line and not line.startswith("#")
+    }
+    found = check_standard.standard_rules()
+    assert found == listed, (
+        f"rule numbers changed (added {sorted(found - listed)}, removed "
+        f"{sorted(listed - found)}): update tests/rules.txt and review projects' exceptions"
+    )
+
+
+def test_never_excepted_covers_parents_and_children_not_siblings(project):
+    _exceptions(
+        project,
+        "| 6.2 | Temporary | A parent of never-excepted rules. | 2099-01-01 | Jason Ward |",
+        "| 6.1.4 | Temporary | A child of 6.1. | 2099-01-01 | Jason Ward |",
+        "| 6.2.5 | Temporary | A sibling of 6.2.4. | 2099-01-01 | Jason Ward |",
+    )
+    errors = _errors(project)
+    assert any(": 6.2 can't be excepted" in e for e in errors), errors
+    assert any(": 6.1.4 can't be excepted" in e for e in errors), errors
+    assert not any("6.2.5" in e and "can't be excepted" in e for e in errors), errors
+
+
+def test_an_exception_covers_its_rule_and_below_never_above_or_beside(project):
+    (project / "REVIEW.md").unlink()  # fails 6.7.2
+    for rule, covered in (("6.7.2", True), ("6.7", True), ("6.7.1", False), ("6.6.5", False)):
+        _exceptions(project, f"| {rule} | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+        errors = _errors(project)
+        assert (not any("REVIEW.md: missing" in e for e in errors)) == covered, (rule, errors)

@@ -1,6 +1,6 @@
 ---
 name: ha-integration-standards
-description: Use when working on a jasonaward Home Assistant integration that has adopted the shared standard (a .standard-version file in the repository), so its README, changelog, versions, manifest, diagnostics, brand and repository files follow it.
+description: Use when working on a jasonaward Home Assistant integration that has adopted the shared standard (a .standard-version file in the repository) or is being brought under it, so its README, changelog, versions, manifest, diagnostics, brand and repository files follow it.
 ---
 
 # Home Assistant integration standard
@@ -12,16 +12,25 @@ A public, opt-in standard for jasonaward's hobby Home Assistant integrations: pr
 by a long-time software developer turned engineering leader, built to learn when and how
 AI-assisted and AI-written code can be applied well, held to the bar of large-scale and
 critical systems, and shared as custom repositories (Home Assistant's Marketplace from
-2026.11, HACS before) with no warranty. It covers what users and contributors see, not
-how code is written. It describes the maintainer's intended practices; it isn't a
-warranty or commitment to users.
+2026.11, HACS before) with no warranty. It covers how projects are documented, tested,
+released, maintained and retired, and the outcomes their code must reach; where the
+right values depend on the device or service, the project states its own. It describes
+the maintainer's intended practices; it isn't a warranty or commitment to users.
 
 The full text is `STANDARD.md` in `jasonaward/ha-integration-standards`. When it's
 available, read it and follow it over this summary, which is for version **0.2.0**.
 
 ## When working on a project
 
-Every rule is a must unless marked _should_.
+Every rule is a must unless marked _should_. A rule marked _Applies when_ binds only
+projects in that situation. A must a project can't meet is a row in
+`docs/exceptions.md` (8.4): `| Rule | Kind | Why it isn't met | Expected by | Approved |`,
+Kind `Permanent` (date `Permanent`), `Temporary` or `Adopting` (a date the maintainer
+chooses and may move with a new reason), approved by the maintainer; the check turns
+excepted errors into notices and fails a past date; each audit has an `## Exceptions`
+section with a verdict per row; privacy, security, account security, identity, release
+safeguards, license and Home Assistant's own rules can't be excepted. Dated facts
+("in November 2026") are checked before they're relied on.
 
 1. Look for `.standard-version` in the repository.
    - Present: apply that version. If the standard is newer, say so and offer to update.
@@ -43,6 +52,30 @@ Every rule is a must unless marked _should_.
    theirs.
 7. Public text describes aims and process, not guarantees ("designed to", "aims for"),
    unless a test checks the statement.
+8. **Decisions for the maintainer** (8.6): propose, never make alone: publishing
+   anything (public push, making a repository public, tags, releases, PyPI); raising the
+   minimum Home Assistant version; adding a dependency; an exception or a quality-scale
+   `exempt`; changing users' entity IDs, unique IDs or config entries beyond automatic
+   migrations; repository and PyPI settings; deleting or rewriting history, branches or
+   tags; contacting a vendor; anything done to a real device, account or service. Where a
+   rule is unclear, ask and propose clearer wording.
+9. Name the rules a change carries out (by section number) in its pull request. End a
+    task with the check's result, the rules touched, what's left as `todo` or an
+    exception, and what's waiting on the maintainer.
+10. **Workbench** (7.8): before the first commit in a working copy, install the
+    workbench hooks (`workbench/scripts/setup.sh` from the standard's repository, run
+    against the private workbench clone), which push every commit, amend, rebase and
+    merge to `<project>/<branch>` there. Run `scripts/status.sh` before reporting work
+    as done: work isn't done while any of it is unconfirmed or uncommitted. Where you can't push at
+    all, save a git bundle somewhere that outlasts your workspace and say the work is
+    unconfirmed until it's pushed. Never put a project-specific rule in the standard: it
+    goes in the project's own README, `docs/testing.md`, `REVIEW.md` or
+    `docs/exceptions.md`.
+11. **Existing projects** (8.5): restart as a new repository if not yet published,
+     otherwise adopt in place, in one step or in stages (safety, which can't be excepted,
+     first; then tests and CI; structure; what users see; release), with `Adopting`
+     exceptions, betas only, until each stage is done. Never change the domain, unique
+     IDs or entity IDs while adopting.
 
 ## Home Assistant, the Marketplace and HACS first (section 2)
 
@@ -73,8 +106,8 @@ Every rule is a must unless marked _should_.
 - No polling-interval option (`appropriate-polling`): the project fixes the interval;
   users who want fewer reads turn off polling and use an automation with **Update
   entity**, and requested reads still respect the minimum time between reads.
-- CI: tests with Home Assistant's own `pytest-homeassistant` on the latest stable
-  release (and, _should_, weekly on the latest beta); on the minimum version, with the
+- CI: tests with Home Assistant's own `pytest-homeassistant[bluetooth]` (the extra pins
+  libraries its fixtures patch) on the latest stable release (and, _should_, weekly on the latest beta); on the minimum version, with the
   retired `pytest-homeassistant-custom-component` build if the minimum is before
   2026.11, helpers imported through `tests/ha_test.py`; above 95% line coverage in every
   module, on the minimum and the latest version, excluding only version code marked
@@ -121,8 +154,10 @@ commits use GitHub's noreply address, with no co-author lines; the only public e
   pre-release. Before every release, betas included, an audit by a reviewer independent
   of the author checks every quality-scale rule and every rule of the standard against
   their current text, with evidence; the report is `docs/audits/<version>.md`, starting
-  with `Version:`, `Standard:`, `Date:`, `Reviewer:` and `Context:` lines and giving a
-  verdict for every rule by name and for every section of the standard. A release's
+  with `Version:`, `Standard:`, `Date:`, `Reviewer:`, `Context:` and `Live test:`
+  (done, with the commit, the zip tested and its SHA-256; not needed; or not possible;
+  with the reason) lines and giving a verdict for every rule by name and for every
+  section of the standard, and checking the dated facts the release relies on. A release's
   README has no `TODO`.
 - Betas reach Marketplace users who pick one under **Install another version**, or turn
   on pre-releases for the repository (**Include pre-releases** in the menu on the
@@ -131,8 +166,7 @@ commits use GitHub's noreply address, with no co-author lines; the only public e
   pre-release switch. Both switches are disabled entities until enabled. Users who added
   a repository from a link get updates up to 48 hours late. A broken release: fix
   forward fast; the changelog says how to go back (Marketplace: restore a backup, "the
-  safer way" in its dialog, or **Install another version**; HACS: **Redownload**). A
-  retired project says so in its README and is archived.
+  safer way" in its dialog, or **Install another version**; HACS: **Redownload**).
 
 ## README (section 5)
 
@@ -163,27 +197,90 @@ of the maintainer's code" and "an independent audit".
 ## Beyond Home Assistant's rules (section 6)
 
 - Diagnostics: an `about` line, version, health summary, options in use and changed,
-  entities with state, raw values; leave out credentials, tokens, full IDs (keep last
-  four), serials, MACs, Wi-Fi names, owner names, locations; allowlist where possible.
+  entities with state, raw values (when it decodes device data); leave out credentials,
+  tokens, full IDs (keep last four), serials, MACs, Wi-Fi names, owner names, locations;
+  allowlist where possible.
 - Logs: never secrets at any level (tested); IDs shortened; no emails.
 - Repository and history: no real personal data; earlier private history never pushed;
+  before going public, every commit passes the privacy check (gitleaks, the email rule,
+  and the maintainer's private list of their own identifiers, each match reviewed);
   `.gitignore` excludes diagnostics downloads, traffic recordings, logs and secrets
   files.
 - Security: `SECURITY.md` and private reporting on; fixed vulnerabilities published as
   GitHub security advisories; actions pinned to SHAs and kept current by Dependabot;
+  the manifest's requirements, which Dependabot can't read, audited by the `dependencies`
+  job in `tests.yml` (`scripts/check_requirements.py` and pip-audit) on every push and
+  weekly, with a README line on how dependencies are kept current; a vulnerability fixed
+  in a PATCH release, library first;
   read-only workflow permissions; CodeQL, Dependabot alerts, secret scanning with push
-  protection; `main` protected with required checks; `v*` tags protected, releases
-  immutable, a `release` environment; workflows read-only by default; hassfest pinned
+  protection; `main` protected with required checks, signed commits and conversation
+  resolution; `v*` tags protected, releases immutable, a `release` environment needing
+  the maintainer's approval; Dependabot updates proposed after a 7-day cooldown and
+  merged by hand, never automatically; workflows read-only by default; hassfest pinned
   to its release tag and the HACS action (no current tag) to a dated commit, refreshed
   before each release; `standard.yml` and `release.yml` pin the same commit of the
-  standard; requirements pinned exactly.
+  standard; the integration's requirements pinned exactly, a library's as ranges.
+- Account security (6.2.7): passkeys or hardware keys (a spare), never SMS, for GitHub,
+  PyPI and the email behind them; recovery codes offline; the email domain auto-renewed
+  and registrar-locked; fine-grained tokens expiring within a year, none for PyPI;
+  commits signed on hardware with vigilant mode; access reviewed quarterly.
+- Review (6.7): every change by pull request; _should_ an AI reviewer from another model
+  family, as comments, findings answered before merging; `REVIEW.md` is the checklist
+  every reviewer works from (security, Home Assistant, resilience, tests, privacy).
+- SBOM (4.3.1, _should_): the release attaches `sbom.cdx.json` from pip-audit, attested.
 - Client libraries (6.4): code that talks to a device or service lives in `py<name>`,
   its own public repository, Apache 2.0, no Home Assistant imports, async with the
   caller's `aiohttp` session, fully typed (`py.typed`), its own changelog and tests,
   released to PyPI by CI with trusted publishing (a `pypi` environment) and
   attestations, as an sdist and a wheel with the license in its metadata; the
   integration pins it with `==` and lists its logger; a library change is released
-  before the integration that needs it.
+  before the integration that needs it; the library's own dependencies are ranges
+  (`aiohttp>=3.11`), never exact pins, with the lowest version tested.
+- Benchmark (6.2.6): `scorecard.yml` runs OpenSSF Scorecard on push and weekly,
+  publishing results and a README badge; each check below 10 is fixed or explained in
+  the audit report.
+- Resilience (6.5, when it talks to a device or service; the values are the project's,
+  stated in the README and tested): every request has a time limit; failures back off to
+  a stated limit, and failed sign-in starts re-authentication instead of retrying;
+  requests don't overlap where the device can't take it; writes show once confirmed;
+  unloading ends timers, tasks and connections, protecting anything that must finish.
+- Testing (6.6): what each capability can change decides the tests: reads only, changes
+  it can undo, or changes it can't undo. `docs/testing.md` lists each capability with
+  that, its automated tests, its live-test steps, and what isn't tested and why; failure
+  paths tested; parsers tested with Hypothesis (malformed input gives a valid result or
+  the library's own error, never anything else); _should_ also test with recorded, redacted
+  real responses. A live test, against the real device or service, before any version
+  (betas included) whose change could affect it (what's sent, how and how often it talks
+  to it, or a value used to decide what to send), on the maintainer's own device,
+  account or subscription, never leaving equipment, an account or data unsafe or
+  unrecoverable, and restoring what it changes. Not needed when nothing that runs
+  changed, or for display-only values (estimates, predictions, statistics): those get
+  automated tests with known inputs and expected results. Changes it can't undo are
+  tested live only with a vendor's test account or sandbox, otherwise listed as not
+  tested. Not possible or not wise (variant not owned, risk of damage, cost, a limited
+  allowance, vendor terms): say so in the plan, list the variant as not tested, ship as
+  a beta. _Should_: reachability and sign-in reported through Home Assistant's system
+  health; a write test, run on demand only, behind a confirmed warning, that saves the
+  state, makes each change, checks each is confirmed, and restores the state, even
+  after a restart;
+  a live-test script on the maintainer's computer (credentials from the environment or
+  keyring, never the repository or CI); CI tests of the release package, upgrade and
+  downgrade; and, for an interface the vendor doesn't support, a canary: the maintainer
+  runs the current release in their own Home Assistant and is notified of its repair
+  issues.
+- Untested variants (6.8, when the test plan has an `## Untested variants` section):
+  the test plan names the fields that identify a variant; the code reads them and lists
+  tested variants, matching the README's `### Tested`; the
+  library describes the expected fields, types and ranges, and every response from every
+  variant is compared, logging each difference once per field per start, without private
+  values, listing it in diagnostics, and raising a repair issue for a new one; untested
+  variants are recognized and the user told how to help verify (differences in
+  diagnostics, comparisons, "Variant report" form). The maintainer decides each move:
+  one report matching the vendor's app with no unexplained difference makes it "Likely
+  to work", naming the issue and date; only the maintainer's live test makes it
+  "Tested"; conflicting reports leave it untested until the maintainer decides; a new
+  firmware or version that's an identifying field is a new variant. Changes on an untested variant
+  should stay off until the user turns on a warned option.
 - Vendors: use only what the vendor's app already uses publicly; never vendor secret
   keys or bypassed protections; respond promptly to objections and stop publishing if
   asked; _should_ enforce a minimum time between requests whatever users or automations
@@ -194,16 +291,40 @@ of the maintainer's code" and "an independent audit".
   temperatures, whole watts; automatic migrations; vendor service changes raise one
   repair issue or warning; device pages show only identifiers known to be right.
 
-## Repository files (section 7)
+## Repositories (section 7)
+
+Lifecycle (7.2): created private; public once the privacy check and first audit pass
+(the library first); maintained (weekly CI, Dependabot reviewed, new standard versions
+adopted); no longer maintained (README says so, security reports still read); retired.
+End of life (7.3): a final PATCH release whose changelog starts with **Action needed:**
+(why, what to use instead, how to remove; `### Switching to <integration>` if Home
+Assistant replaces it), a README notice at the top, issues and pull requests closed,
+releases and tags kept, the repository archived (and its library once unused); no final
+release when the code itself is the problem. Maintainer setup (7.4) is done in GitHub's
+and PyPI's settings by the maintainer, never by an assistant.
+
+Keeping up (7.5): tests daily on the newest release and beta, weekly on the next Python;
+deprecations collected; the developer blog matched against imports; each finding an
+issue labeled `keeping-up`; no automatic merges or changes; writing jobs isolated with
+`issues: write` only. Reports (7.6): a weekly report and a private security report, as
+issues in the private `maintainer` repository, assigned to the maintainer; read-only.
+Check-in (7.7): closing the weekly report or any activity; reminders at 30, 45 and 60
+days; at 90 a public "may not be maintained" notice without security details; at 180
+the public advisory IDs of unfixed dependency vulnerabilities; any check-in clears them.
+The standard's `maintainer/` folder is the template for that private repository.
+
+Files:
 
 `custom_components/<domain>/` (with `brand/`, `quality_scale.yaml`,
 `translations/en.json`), `README.md`, `CHANGELOG.md`, `LICENSE` (Apache 2.0), `NOTICE`,
 `SECURITY.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 3.0, contact `opensource@`),
-`CONTRIBUTING.md` (Reporting section: bugs, new or untested models and what to test,
+`CONTRIBUTING.md` (Reporting section: bugs, untested variants and how to verify them,
 security privately; AI-assisted contributions welcome if disclosed, same review),
 `.github/pull_request_template.md`, `.github/dependabot.yml`, `hacs.json`,
-`.github/ISSUE_TEMPLATE/` (bug form with a "new or untested model" checkbox, blank
-issues off), `.github/workflows/` (`tests.yml`, `validate.yml`, `codeql.yml`,
-`standard.yml`, `release.yml`), `requirements_test.txt` and `requirements_ci.txt`
-(pinned), `docs/audits/`, `docs/brand/`, `.gitignore`, `.standard-version` (the same
+`.github/ISSUE_TEMPLATE/` (bug form; a "Variant report" form when there can be
+untested variants; blank issues off), `.github/workflows/` (`tests.yml`, `validate.yml`, `codeql.yml`,
+`standard.yml`, `release.yml`, `scorecard.yml`, `keeping-up.yml`), `REVIEW.md`,
+`requirements_test.txt` and `requirements_ci.txt` (pinned), `scripts/check_requirements.py`,
+`scripts/ha_python.py`, `scripts/keeping_up.py`, `docs/audits/`, `docs/testing.md`,
+`docs/exceptions.md` (if any), `docs/brand/`, `.gitignore`, `.standard-version` (the same
 version as the commit `standard.yml` pins; the two change together).

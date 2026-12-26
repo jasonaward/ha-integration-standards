@@ -1,0 +1,82 @@
+# Test plan
+
+How {{ product }} for Home Assistant is tested (standard 6.6). Update it with the code.
+
+Automated tests run in CI on every change. A live test, against the real {{ device }}{% if cloud %}
+and service{% endif %}, runs before any version whose changes could affect {% if cloud %}them{% else %}it{% endif %}: what's sent, how the
+integration talks to {% if cloud %}them{% else %}it{% endif %}, or a value it uses to decide what to send (6.6.5).
+
+What each capability can change decides what's tested live: **Reads only**, **Can
+undo** (put back as it was), or **Can't undo** (6.6).
+
+| Capability | Can change | Automated tests | Live test | Not tested, and why |
+|---|---|---|---|---|
+| Setup | Reads only | `tests/test_config_flow.py` | Add the integration and sign in. | |
+| Re-authentication | Reads only | TODO | TODO | |
+| Entities | TODO | TODO | TODO: check each value against {{ company ~ "'s" if company else "the manufacturer's" }} app or website. | |
+| Actions | TODO | TODO | TODO: each action, then put things back as they were. | |
+| Options | TODO | TODO | TODO | |
+| Data updates | Reads only | TODO | TODO | |
+| Errors and resilience (6.5) | Reads only | TODO: unreachable, timeout, bad credentials, unexpected response, overlapping requests, unload. | TODO | |
+| Removal | Reads only | TODO | Remove the integration; nothing is left behind. | |
+
+## Live test
+
+- **Variants tested**: TODO: the models, firmware, versions or plans the maintainer tests
+  with (6.8), never serial numbers, device IDs or account details.
+- **Never**: TODO: anything the test must not do to this {{ device }}{% if cloud %} or account{% endif %}.
+{%- if changes == 'irreversible' %}
+- **Changes that can't be undone**: TODO: each one, and whether it's tested with a test
+  account or sandbox the vendor provides, or not tested and why (6.6.5).
+{%- endif %}
+- **Record**: the result goes in the audit report's `Live test:` line (4.3.4).
+{%- if iot_class != 'calculated' %}
+
+## System health (6.6.6)
+
+TODO: what the integration reports on Home Assistant's System information page
+(reachability, sign-in).
+
+## Canary (6.6.10)
+
+TODO: whether it applies (an interface the vendor doesn't document or support). If so,
+the maintainer runs the current release in their own Home Assistant and is notified of
+its repair issues; list anything rarely used that's checked on a schedule, and how.
+{%- endif %}
+{%- if changes != 'read' %}
+
+## Write test (6.6.7)
+
+Run on demand only, never on a schedule. TODO: the warning users confirm, each change it
+makes, how it checks each one is confirmed, and how the saved state is restored,
+including after a restart partway through.{% if changes == 'irreversible' %} It never makes a change that can't be undone.{% endif %}
+
+## Live-test script (6.6.8)
+
+TODO: the script in `scripts/`, how it gets the maintainer's credentials (environment or
+keyring, never a file in the repository or CI), the steps it automates, the steps it
+asks a person to check, and where its report goes.
+{%- endif %}
+{%- if variants %}
+
+## Untested variants (6.8)
+
+- **Identified by**: TODO: the fields that identify a variant, as the {{ device }} or service
+  reports them (for example model, hardware revision, firmware, API version or plan).
+- **Known variants**: TODO: where the code lists them; the README's `### Tested` matches.
+- **Known shapes**: TODO: where the library describes the fields, types and ranges it
+  expects. Differences are logged for every variant, once per field per start.
+{%- if changes != 'read' %}
+- **Changes on untested variants**: off until the user turns on the option, which warns
+  what could go wrong (6.8.5).
+{%- endif %}
+{%- endif %}
+
+## Release package (6.6.9)
+
+TODO: the CI job that installs the built release into a clean Home Assistant, and the
+upgrade (and downgrade, where supported) from the previous release.
+
+## {{ product }}
+
+- TODO: anything specific to this {{ device }}{% if cloud %} or service{% endif %} that testing must allow for.

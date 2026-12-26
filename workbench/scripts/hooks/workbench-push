@@ -1,0 +1,21 @@
+#!/bin/sh
+# Push the current branch to the private workbench (standard 7.8). Run by the
+# post-commit, post-rewrite (amend, rebase) and post-merge hooks. A hook can't undo a
+# commit, so a failed push is reported loudly: the commit is unconfirmed until
+# scripts/status.sh shows it in the workbench.
+project=$(git config workbench.project) || exit 0
+git rev-parse -q --verify HEAD >/dev/null || exit 0
+if ! branch=$(git symbolic-ref --short -q HEAD); then
+  echo "workbench: WARNING: no branch is checked out, so this commit isn't pushed." >&2
+  echo "workbench:   Create a branch for it (git switch -c <name>) to back it up." >&2
+  exit 0
+fi
+err=$(mktemp)
+if git push --quiet --force workbench "HEAD:refs/heads/$project/$branch" 2>"$err"; then
+  echo "workbench: pushed $project/$branch"
+else
+  echo "workbench: WARNING: push of $project/$branch failed; this commit is UNCONFIRMED" >&2
+  echo "workbench:   and exists only here. Fix the cause, then run scripts/status.sh." >&2
+  sed 's/^/workbench:   /' "$err" >&2
+fi
+rm -f "$err"

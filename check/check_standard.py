@@ -113,8 +113,26 @@ REQUIRED_WORKFLOWS = [
     "standard.yml",
     "release.yml",
 ]
+# Files added by later rules, with the rule each carries out, so a project adopting the
+# standard can record an exception for one (8.4).
+REQUIRED_BY_RULE = {
+    "docs/testing.md": "6.6.1",
+    "REVIEW.md": "6.7.2",
+    ".github/workflows/scorecard.yml": "6.2.6",
+    ".github/workflows/keeping-up.yml": "7.5",
+    "scripts/keeping_up.py": "7.5",
+    "scripts/ha_python.py": "7.5.1",
+}
+# Exceptions (8.4): where they're kept, their kinds, and the rules none may cover.
+EXCEPTIONS = "docs/exceptions.md"
+EXCEPTION_KINDS = ("Permanent", "Temporary", "Adopting")
+NEVER_EXCEPTED = (
+    "2", "3.3", "4.1", "4.3.1", "4.3.4", "6.1", "6.2.1", "6.2.2", "6.2.3", "6.2.4",
+    "6.2.7", "7.1",
+)  # fmt: skip
+SECTION_REF = re.compile(r"\((?:section )?(\d+(?:\.\d+)*)")
 # The header lines of an audit report (4.3.4).
-AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Context:"]
+AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Context:", "Live test:"]
 LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
 BRAND_REQUIRED = {
     "icon.png": 256,
@@ -146,6 +164,7 @@ SKIP_DIRS = {
 class Report:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    notices: list[str] = field(default_factory=list)
 
     def error(self, where: str, message: str) -> None:
         self.errors.append(f"{where}: {message}")
@@ -219,6 +238,25 @@ def standard_sections() -> list[str]:
         inside = [s for s in subsections if s.split(".")[0] == number]
         sections += inside or [number]
     return sections
+
+
+def standard_rules() -> set[str]:
+    """Every rule number in the standard below a whole section: subsections (6.6) and
+    their numbered rules (6.6.5), and the numbered rules of a section without
+    subsections (8.4)."""
+    rules: set[str] = set()
+    current = ""
+    for line in STANDARD.read_text(encoding="utf-8").splitlines():
+        heading = re.match(r"^#{2,3} (\d+(?:\.\d+)?)\.? ", line)
+        if heading:
+            current = heading.group(1)
+            if "." in current:
+                rules.add(current)
+            continue
+        item = re.match(r"^(\d+)\. ", line)
+        if item and current:
+            rules.add(f"{current}.{item.group(1)}")
+    return rules
 
 
 def _section_named(number: str, report: str) -> bool:
@@ -360,6 +398,17 @@ def check_basics(p: Project) -> None:
     for name in REQUIRED_WORKFLOWS:
         if not (workflows / name).is_file():
             r.error(f".github/workflows/{name}", "missing (section 7)")
+    for name, rule in REQUIRED_BY_RULE.items():
+        if not p.path(name).is_file():
+            r.error(name, f"missing ({rule})")
+    scorecard = p.read(".github/workflows/scorecard.yml")
+    if scorecard is not None and (
+        "ossf/scorecard-action@" not in scorecard or "publish_results: true" not in scorecard
+    ):
+        r.error(
+            ".github/workflows/scorecard.yml",
+            "should run ossf/scorecard-action and publish its results (6.2.6)",
+        )
     if not list(p.path("docs/brand").glob("*.svg")):
         r.error("docs/brand", "no SVG sources for the brand images")
 
@@ -574,6 +623,9 @@ def check_readme(p: Project) -> None:
         r.error(where, f"first line should be '{title}'")
 
     intro = text.split("\n## ", 1)[0].split("\n> ", 1)[0]
+    if "api.scorecard.dev/projects/github.com/" not in intro:
+        r.error(where, "no OpenSSF Scorecard badge on the line after the title (6.2.6)")
+    intro = "\n".join(line for line in intro.splitlines() if not line.startswith("[!["))
     if not re.search(r"\]\(https?://", intro):
         r.error(
             where,
@@ -709,10 +761,12 @@ def check_readme(p: Project) -> None:
     others = [
         b
         for b in badges
-        if "my.home-assistant.io/badges" not in b and ("badge" in b or "shields.io" in b)
+        if "my.home-assistant.io/badges" not in b
+        and "api.scorecard.dev/" not in b
+        and ("badge" in b or "shields.io" in b)
     ]
     if others:
-        r.warn(where, f"badges other than the install buttons: {len(others)}")
+        r.warn(where, f"badges other than the install buttons and Scorecard: {len(others)}")
     if re.search(r"\bTODO\b", text):
         r.warn(where, "contains TODO, which a release can't have (4.3.4)")
     for name in ["README.md", "CHANGELOG.md"] + [
@@ -806,12 +860,42 @@ def check_docs(p: Project) -> None:
         if p.path(".github/ISSUE_TEMPLATE").is_dir()
         else []
     )
-    if forms and not any(
-        "new or untested model" in f.read_text(encoding="utf-8").lower() for f in forms
+    plan = p.read("docs/testing.md") or ""
+    has_variants = re.search(r"^## Untested variants", plan, re.MULTILINE) is not None
+    if (
+        forms
+        and has_variants
+        and not any(
+            re.search(r"^name:\s*Variant report\s*$", f.read_text(encoding="utf-8"), re.MULTILINE)
+            for f in forms
+        )
     ):
         r.error(
             ".github/ISSUE_TEMPLATE",
-            "the bug form needs a 'new or untested model' checkbox",
+            "needs a 'Variant report' form for untested variants (6.8.4)",
+        )
+
+
+def check_dependency_audit(p: Project) -> None:
+    """6.2.4: CI audits the manifest's requirements, and the README says how."""
+    workflow = p.read(".github/workflows/tests.yml") or ""
+    if (
+        re.search(r"^\s*pip-audit --strict\b", workflow, re.MULTILINE) is None
+        or "check_requirements.py" not in workflow
+    ):
+        p.report.error(
+            ".github/workflows/tests.yml",
+            "no job auditing the manifest's requirements with pip-audit (6.2.4)",
+        )
+    if not p.path("scripts/check_requirements.py").is_file():
+        p.report.error("scripts/check_requirements.py", "missing (6.2.4)")
+    security = (p.read("README.md") or "").split("## Security and privacy", 1)[-1]
+    security = security.split("\n## ", 1)[0]
+    if "known vulnerabilities" not in security:
+        p.report.error(
+            "README.md",
+            "'## Security and privacy' should say how dependencies are checked for "
+            "known vulnerabilities (6.2.4)",
         )
 
 
@@ -911,6 +995,24 @@ def check_release(p: Project) -> None:
         sections = [s for s in standard_sections() if not _section_named(s, text)]
         if sections:
             p.report.error(name, f"no verdict for section(s) {', '.join(sections)} (4.3.4)")
+        rows = exception_rows(p)
+        if rows:
+            part = re.split(r"^## Exceptions\s*$", text, maxsplit=1, flags=re.MULTILINE)
+            verdicts = part[1].split("\n## ", 1)[0] if len(part) == 2 else ""
+            if not verdicts:
+                p.report.error(name, "no '## Exceptions' section with a verdict on each (8.4)")
+            for row in rows:
+                if verdicts and not re.search(
+                    rf"(?<![\d.]){re.escape(row['rule'])}(?![\d])", verdicts
+                ):
+                    p.report.error(name, f"no verdict on the exception for {row['rule']} (8.4)")
+        for row in exception_rows(p):
+            if row["kind"] == "Adopting" and "b" not in p.version:
+                p.report.error(
+                    EXCEPTIONS,
+                    f"{p.version} is a release, which can't have Adopting exceptions "
+                    f"({row['rule']}, 8.4)",
+                )
     readme = p.read("README.md") or ""
     if re.search(r"\bTODO\b", readme):
         p.report.error("README.md", "a release can't have TODO left (4.3.4)")
@@ -1008,6 +1110,95 @@ def check_repository(p: Project, files: list[Path]) -> None:
             break
 
 
+def exception_rows(p: Project) -> list[dict[str, str]]:
+    """The rows of docs/exceptions.md, as dicts; malformed rows have an 'error'."""
+    text = p.read(EXCEPTIONS)
+    if text is None:
+        return []
+    rows = []
+    for line in text.splitlines():
+        if not line.startswith("|") or re.fullmatch(r"\|[\s|:-]+\|?", line.strip()):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if cells and cells[0] == "Rule":
+            continue
+        if len(cells) != 5:
+            rows.append({"rule": cells[0] if cells else "?", "error": "needs 5 columns"})
+            continue
+        rule, kind, why, expected, approved = cells
+        row = {"rule": rule.split()[0] if rule else "", "kind": kind, "why": why}
+        row["expected"], row["approved"] = expected, approved
+        if not re.fullmatch(r"\d+(\.\d+)*", row["rule"]) or len(rule.split()) > 1:
+            row["error"] = (
+                f"'{rule}' isn't a rule number (a quality-scale rule is exempted in "
+                "quality_scale.yaml, never here)"
+            )
+        elif row["rule"] not in standard_rules():
+            row["error"] = (
+                f"'{rule}' isn't a rule in the standard: name the most specific rule, "
+                "never a whole section"
+            )
+        elif kind not in EXCEPTION_KINDS:
+            row["error"] = f"kind '{kind}' isn't one of {', '.join(EXCEPTION_KINDS)}"
+        elif not why or not approved:
+            row["error"] = "needs why it isn't met and who approved it"
+        elif kind == "Permanent" and expected != "Permanent":
+            row["error"] = "a Permanent exception's expected date is 'Permanent'"
+        elif kind != "Permanent" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expected):
+            row["error"] = f"expected date '{expected}' isn't YYYY-MM-DD"
+        rows.append(row)
+    return rows
+
+
+def _covers(rule: str, section: str) -> bool:
+    return section == rule or section.startswith(rule + ".")
+
+
+def checked_sections() -> set[str]:
+    """Every section this check cites in a message, so it can tell a rule now met."""
+    cited = set(SECTION_REF.findall(Path(__file__).read_text(encoding="utf-8")))
+    return cited | set(REQUIRED_BY_RULE.values())
+
+
+def apply_exceptions(p: Project, today: date | None = None) -> None:
+    """8.4: validate docs/exceptions.md and turn excepted errors into notices."""
+    r = p.report
+    today = today or date.today()
+    valid = []
+    for row in exception_rows(p):
+        rule = row["rule"]
+        if "error" in row:
+            r.error(EXCEPTIONS, f"{rule}: {row['error']} (8.4)")
+        elif any(_covers(n, rule) or _covers(rule, n) for n in NEVER_EXCEPTED):
+            r.error(EXCEPTIONS, f"{rule} can't be excepted (8.4)")
+        elif row["kind"] != "Permanent" and date.fromisoformat(row["expected"]) < today:
+            r.error(
+                EXCEPTIONS,
+                f"{rule} was expected by {row['expected']}: meet it, or move the date "
+                "with a new reason (8.4)",
+            )
+        else:
+            valid.append(row)
+    kept, used = [], set()
+    for message in r.errors:
+        refs = SECTION_REF.findall(message)
+        match = next((row for row in valid for ref in refs if _covers(row["rule"], ref)), None)
+        if match is None or message.startswith(EXCEPTIONS):
+            kept.append(message)
+        else:
+            used.add(match["rule"])
+            r.notices.append(f"{message} [excepted: {match['kind']}, {match['expected']}]")
+    r.errors[:] = kept
+    checked = checked_sections()
+    for row in valid:
+        if row["rule"] not in used and any(_covers(row["rule"], s) for s in checked):
+            r.warn(
+                EXCEPTIONS,
+                f"nothing the check tests under {row['rule']} fails now: if the rule is met, "
+                "remove the exception (8.4)",
+            )
+
+
 def run(root: Path, release: bool = False) -> Report:
     report = Report()
     p = Project(root=root, report=report)
@@ -1021,10 +1212,12 @@ def run(root: Path, release: bool = False) -> Report:
         check_readme(p)
     check_docs(p)
     check_tests(p)
+    check_dependency_audit(p)
     check_repository(p, tracked_files(root))
     check_history(p)
     if release and p.domain:
         check_release(p)
+    apply_exceptions(p)
     return report
 
 
@@ -1042,9 +1235,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::{message}" if github else f"error: {message}")
     for message in report.warnings:
         print(f"::warning::{message}" if github else f"warning: {message}")
+    for message in report.notices:
+        print(f"::notice::{message}" if github else f"notice: {message}")
     print(
         f"Standard {standard_version()}: {len(report.errors)} error(s), "
-        f"{len(report.warnings)} warning(s)."
+        f"{len(report.warnings)} warning(s), {len(report.notices)} excepted."
     )
     return 1 if report.errors else 0
 

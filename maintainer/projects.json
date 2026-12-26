@@ -1,0 +1,12 @@
+{
+  "maintainer": "jasonaward",
+  "repository": "jasonaward/maintainer",
+  "projects": [
+    {"repo": "jasonaward/ha-acme-heater"},
+    {
+      "repo": "jasonaward/pyacme",
+      "pypi": "pyacme",
+      "expected": {"environments": ["pypi"]}
+    }
+  ]
+}

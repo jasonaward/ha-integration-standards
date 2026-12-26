@@ -20,16 +20,22 @@ If asked for a debug log:
 3. Select **Disable debug logging**; Home Assistant offers the log as a download.
 4. Look it over before posting, and remove anything you'd rather not share.
 
-### A new or untested model
+{% if variants -%}
+### An untested model, firmware, version or plan
 
-Use the bug report form, tick **This is a new or untested model**, and include:
+Untested variants are welcome. The integration recognizes one, tells you, and logs any
+difference from what it expects{% if changes != 'read' %}; changes stay off until you turn
+on the option for untested variants, which warns what could go wrong{% endif %}. To help verify
+yours:
 
-- the {{ device }}'s model and firmware (on the device page);
-- a diagnostics download;
-- which entities show sensible values, and which don't;
-- which actions worked;
-- anything wrong or missing compared with the {{ company or "manufacturer" }}'s app.
+1. Download diagnostics (device page > three dots menu > Download diagnostics) and look
+   for the differences it lists, or warnings about them in the log.
+2. Check **Settings** > **System** > **Repairs** for anything the integration raised.
+3. Compare these values with {{ company ~ "'s" if company else "the manufacturer's" }} app or website: TODO: the
+   values to compare.
+4. Report the results with the [Variant report form](https://github.com/jasonaward/{{ repo }}/issues/new/choose).
 
+{% endif -%}
 ### Security
 
 Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md), never in a
@@ -39,7 +45,7 @@ public issue.
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+pip install "pytest-homeassistant[bluetooth]" -r requirements_test.txt -r requirements_ci.txt
 pytest -q --cov=custom_components --cov-report=json
 python scripts/check_coverage.py coverage.json 95
 ruff check . && ruff format --check .
