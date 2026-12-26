@@ -559,7 +559,8 @@ source. Examples use made-up values only.
    read-only permissions by default, with each job asking only for what it needs.
 3. Repository settings: CodeQL scanning, Dependabot alerts, and secret scanning with push
    protection are on. `main` is protected: no force pushes or deletion, and pull requests
-   must pass the required checks before merging. Tags `v*` are protected from deletion
+   must pass the required checks and have the maintainer's approval, as code owner,
+   before merging. Tags `v*` are protected from deletion
    and updates, releases are immutable, and a `release` environment, limited to the
    default branch and requiring the maintainer's approval, runs the release job.
    Commits to `main` must be signed.
@@ -847,6 +848,7 @@ and the check goes by it.
 | `CONTRIBUTING.md` | A **Reporting** section (below); how to set up, test and lint; the rules that matter most (no secrets in logs, no new dependencies without discussion, be gentle with the service, user-facing text in `translations/en.json`, a changelog line); that contributions are licensed under the Apache License 2.0. |
 | `hacs.json` | Section 2. |
 | `CODE_OF_CONDUCT.md` | The [Contributor Covenant 3.0](https://www.contributor-covenant.org/), with `opensource@<owner domain>` as the reporting contact and its enforcement section written for a single maintainer, who is the community moderator. |
+| `.github/CODEOWNERS` | The maintainer as the only owner of every file, so that a change needs the maintainer's review (7.4). |
 | `.github/pull_request_template.md` | A short checklist: tests added or updated, a changelog line, no secrets or personal data, AI assistance disclosed, the standard followed. |
 | `.github/dependabot.yml` | Version updates for GitHub Actions and Python dependencies (section 6.2). |
 | `.github/ISSUE_TEMPLATE/` | A bug report form (Home Assistant version, integration version, device model and firmware, what happened, diagnostics, a privacy reminder); when there can be untested variants (6.8), a "Variant report" form; and `config.yml` turning off blank issues and linking to private security reporting. |
@@ -924,8 +926,8 @@ maintainer does these, and the audit asks the maintainer to confirm each:
 1. Repository: description and topics (2.4), issues on, private vulnerability reporting
    on, Dependabot alerts and version updates on, CodeQL on, secret scanning and push
    protection on (6.2.1, 6.2.3).
-2. Protection: `main` protected with the required checks, signed commits and
-   conversation resolution; `v*` tags protected; releases immutable; the `release`
+2. Protection: `main` protected with the required checks, a code owner's approval that a
+   new commit cancels, signed commits and conversation resolution; `v*` tags protected; releases immutable; the `release`
    environment requiring the maintainer's approval (6.2.3, 6.7).
    Account security (6.2.7) and the AI reviewer apps (6.7) are set up by the maintainer
    too.
@@ -1092,12 +1094,14 @@ work is committed as it goes.
      chooses and may move with a new reason (the history stays in git); `Permanent` for
      that kind.
    - **Approved** is the maintainer, never an AI coding assistant or a contributor
-     alone.
+     alone. The check only reads the name; the approval itself is the maintainer's review
+     of the pull request, which `CODEOWNERS` and the protection of `main` require (7.4).
    - **Never excepted:** Home Assistant's own rules (section 2), which this standard
      can't waive (a quality-scale rule is `exempt` only under its own exception);
      identity and email (3.3); versions never reused (4.1); releases built by CI and
      audited (4.3.1, 4.3.4); privacy (6.1); security (6.2.1 to 6.2.4, 6.2.7); `LICENSE`
-     and `NOTICE` (7.1); and `.standard-version` (7.1), the only record of adoption.
+     and `NOTICE` (7.1); `.standard-version` (7.1), the only record of adoption; and
+     `.github/CODEOWNERS` (7.1), which makes the maintainer's approval real.
    - A release (a version without `b`) has no `Adopting` exceptions; betas may.
    - The README's `## Known limitations` mentions any exception users would notice.
    - **The check** reports a failing rule that has an exception as a notice, not an

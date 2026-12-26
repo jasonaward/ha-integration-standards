@@ -104,6 +104,7 @@ REQUIRED_FILES = {
     "hacs.json": "2.4",
     ".gitignore": "6.1.5",
     ".standard-version": "8.3",
+    ".github/CODEOWNERS": "7.1",
     ".github/pull_request_template.md": "7.1",
     ".github/dependabot.yml": "6.2.2",
     ".github/ISSUE_TEMPLATE/config.yml": "7.1",
@@ -151,7 +152,7 @@ NEVER_EXCEPTED = (
     "6.2.7",
 )  # fmt: skip
 # Files no exception covers, though the rest of their rules (7.1, 8.3) can have one.
-NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE", ".standard-version")
+NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE", ".standard-version", ".github/CODEOWNERS")
 # The rule at the end of each finding.
 FINDING_RULE = re.compile(r"\((\d+(?:\.\d+)*)\)$")
 # The header lines of an audit report (4.3.4).
@@ -411,6 +412,17 @@ def check_basics(p: Project) -> None:
     for name, rule in REQUIRED_FILES.items():
         if not p.path(name).is_file():
             r.error(name, "missing", rule)
+    owners = p.read(".github/CODEOWNERS")
+    if owners is not None:
+        lines = [line.split("#")[0].split() for line in owners.splitlines()]
+        lines = [line for line in lines if line]
+        # The last matching line wins, so one naming nobody or somebody else opens a gap.
+        if ["*", f"@{OWNER}"] not in lines or any(line[1:] != [f"@{OWNER}"] for line in lines):
+            r.error(
+                ".github/CODEOWNERS",
+                f"should make @{OWNER} the only owner of every file ('* @{OWNER}')",
+                "7.1",
+            )
     version_file = p.read(".standard-version")
     if version_file is not None:
         wanted = version_file.strip()
