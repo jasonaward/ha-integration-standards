@@ -8,4 +8,5 @@
 - [ ] A line in `CHANGELOG.md`
 - [ ] No secrets or real personal data (emails, device IDs, serial numbers, MAC addresses)
 - [ ] AI assistance, if any, is disclosed here
+- [ ] Review findings answered, and which were real noted here (`REVIEW.md`)
 - [ ] Follows the [integration standard](https://github.com/jasonaward/ha-integration-standards)

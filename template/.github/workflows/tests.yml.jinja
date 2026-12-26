@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "23 6 * * 2" # weekly, including the latest Home Assistant beta
+    - cron: "23 6 * * *" # daily, including the newest Home Assistant release and beta (7.5)
   workflow_dispatch:
   workflow_call: # the release workflow runs these first
 
@@ -26,6 +26,29 @@ jobs:
         run: ruff check .
       - name: Formatting
         run: ruff format --check .
+
+  # Dependabot doesn't read manifest.json, so the integration's requirements, and
+  # everything they install, are checked here for known vulnerabilities (6.2.4). Weekly
+  # too, so a new advisory shows even when nothing changes.
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install "$(grep -E '^pip-audit==' requirements_ci.txt)"
+      - name: Newer versions of the manifest's requirements
+        run: python scripts/check_requirements.py "$RUNNER_TEMP/requirements-manifest.txt"
+      - name: Known vulnerabilities in the manifest's requirements
+        run: |
+          if [ -s "$RUNNER_TEMP/requirements-manifest.txt" ]; then
+            pip-audit --strict --requirement "$RUNNER_TEMP/requirements-manifest.txt"
+          else
+            echo "The manifest has no requirements."
+          fi
 
   pytest:
     runs-on: ubuntu-latest
@@ -62,9 +85,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The Python version Home Assistant requires for this job's release, from PyPI, so
+      # the tests follow Home Assistant when it moves to a newer Python (7.5.1).
+      - name: Python version Home Assistant requires
+        id: python
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          PRERELEASE: ${{ matrix.prerelease }}
+        run: |
+          pre=""
+          if [ "$PRERELEASE" = "allow" ]; then pre="--pre"; fi
+          echo "version=$(python3 scripts/ha_python.py $pre "$PACKAGES")" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.14"
+          python-version: ${{ steps.python.outputs.version }}
       - env:
           PACKAGES: ${{ matrix.packages }}
           PRERELEASE: ${{ matrix.prerelease }}

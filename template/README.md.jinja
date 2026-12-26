@@ -1,5 +1,7 @@
 # {{ name }} for Home Assistant
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jasonaward/{{ repo }}/badge)](https://scorecard.dev/viewer/?uri=github.com/jasonaward/{{ repo }})
+
 {{ description }} See [{{ company or product }}'s website]({{ website }}). TODO: say what this integration does with it, and how it connects{% if company and cloud %} (through {{ company }}'s service{% if service_interface == 'app' %}, the way the app does{% endif %}){% endif %}.
 
 > **Hobby project, aiming for enterprise quality (0.1.0b1).** It aims to be built and
@@ -146,6 +148,9 @@ with **Update entity**), what happens on errors, and limits on any heavier reque
 - **Code**: TODO: the client library (on PyPI, built by CI) and any other dependencies.
   Releases are built by GitHub Actions, with build provenance, after an independent
   audit. To report a vulnerability privately, see [SECURITY.md](SECURITY.md).
+- **Updates**: Dependabot keeps the GitHub Actions and test tools current, and CI checks
+  the integration's requirements for known vulnerabilities on every change and weekly.
+  Packages Home Assistant provides, such as aiohttp, are updated with Home Assistant.
 
 ## Known limitations
 

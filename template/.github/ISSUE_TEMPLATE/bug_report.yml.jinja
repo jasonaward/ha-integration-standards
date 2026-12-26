@@ -1,18 +1,14 @@
 name: Bug report
-description: Something doesn't work as expected, or results from a new or untested model.
+description: Something doesn't work as expected.
 body:
   - type: markdown
     attributes:
       value: |
         Thanks for reporting. A diagnostics download answers most questions. It's designed
         to leave out private details, but look it over before posting anyway. Report security issues
-        privately, as described in SECURITY.md, not here.
-  - type: checkboxes
-    id: new_model
-    attributes:
-      label: Model
-      options:
-        - label: This is a new or untested model (see the reporting guide in CONTRIBUTING.md)
+        privately, as described in SECURITY.md, not here.{% if variants %}
+        If your {{ device }} is a model, firmware, version or plan that isn't listed as tested,
+        use the Variant report form instead.{% endif %}
   - type: textarea
     id: what
     attributes:

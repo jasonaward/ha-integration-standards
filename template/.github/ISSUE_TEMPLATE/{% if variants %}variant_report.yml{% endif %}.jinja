@@ -1,0 +1,45 @@
+name: Variant report
+description: Results from a model, firmware, version or plan that isn't listed as tested.
+labels: ["variant"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping verify an untested variant (standard 6.8). The steps are in the
+        reporting guide in CONTRIBUTING.md. Diagnostics downloads are designed to leave out
+        private details, but look yours over before posting. Report security issues
+        privately, as described in SECURITY.md, not here.
+  - type: input
+    id: variant
+    attributes:
+      label: Which variant? (model, hardware revision, firmware, version or plan, as shown on the device page)
+    validations:
+      required: true
+  - type: textarea
+    id: differences
+    attributes:
+      label: Differences found
+      description: The differences listed in the diagnostics download, any repair issue the integration raised, or warnings in the log about a missing, new or unexpected field.
+    validations:
+      required: true
+  - type: textarea
+    id: compared
+    attributes:
+      label: Compared with {{ company ~ "'s" if company else "the manufacturer's" }} app or website
+      description: Which values matched, and which didn't.
+    validations:
+      required: true
+{%- if changes != 'read' %}
+  - type: textarea
+    id: changes
+    attributes:
+      label: Changes you tried
+      description: Only if you turned on the option for untested variants. Which changes worked, and was everything put back?
+{%- endif %}
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Attach a diagnostics download (device page > three dots menu > Download diagnostics).
+    validations:
+      required: true

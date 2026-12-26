@@ -86,6 +86,27 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: "*.zip"
+      # A software bill of materials of what the manifest's requirements resolved to for
+      # this release (4.3.1); Home Assistant chooses shared packages' versions when it
+      # installs, so it records what was tested, not what every user runs.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Software bill of materials
+        run: |
+          pip install "$(grep -E '^pip-audit==' requirements_ci.txt)"
+          python scripts/check_requirements.py "$RUNNER_TEMP/requirements-manifest.txt"
+          if [ -s "$RUNNER_TEMP/requirements-manifest.txt" ]; then
+            pip-audit --strict --requirement "$RUNNER_TEMP/requirements-manifest.txt" \
+              --format cyclonedx-json --output sbom.cdx.json
+          else
+            echo "::notice::The manifest has no requirements, so there's no SBOM to attach (4.3.1)."
+          fi
+      - name: Attest the bill of materials
+        if: ${{ hashFiles('sbom.cdx.json') != '' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: sbom.cdx.json
       - name: Release notes from the changelog
         env:
           VERSION: ${{ inputs.version }}
@@ -104,6 +125,8 @@ jobs:
           prerelease=""
           case "$VERSION" in *b*) prerelease="--prerelease" ;; esac
           domain=$(basename custom_components/*/)
-          gh release create "v$VERSION" "$domain.zip" --repo "$GITHUB_REPOSITORY" \
+          assets=("$domain.zip")
+          if [ -f sbom.cdx.json ]; then assets+=(sbom.cdx.json); fi
+          gh release create "v$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md $prerelease
 {% endraw %}

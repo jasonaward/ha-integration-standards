@@ -1,0 +1,52 @@
+#!/bin/sh
+# Refuse to commit secrets or private identifiers to the workbench (standard 7.8).
+# Checks file names, and the content being added: common secret formats, and the
+# values in the private identifier list (git config workbench.identifiers, a file kept
+# outside every repository). Matches are reported by file and line, never by value.
+# The privacy check before publishing (6.1.4) still applies.
+status=0
+bad=$(git diff --cached --name-only --diff-filter=ACMR | grep -E \
+  '(^|/)(\.env(\..*)?|.*\.pem|.*\.key|id_(rsa|ed25519|ecdsa)(\.pub)?|credentials.*|secrets?\..*|private-identifiers.*)$' || true)
+if [ -n "$bad" ]; then
+  echo "workbench: refusing to commit files that look like secrets or private identifiers:" >&2
+  echo "$bad" | sed 's/^/  /' >&2
+  status=1
+fi
+# Added lines, as "file:line<TAB>text".
+added=$(git diff --cached -U0 --diff-filter=ACMR --no-color --no-ext-diff | awk '
+  /^\+\+\+ b\// { file = substr($0, 7); next }
+  /^@@/ { split($3, a, ","); line = substr(a[1], 2) + 0; next }
+  /^\+/ { print file ":" line "\t" substr($0, 2); line++ }')
+secrets='-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[0-9A-Z]{16}|pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}'
+found=$(printf '%s\n' "$added" | grep -E -- "$secrets" | cut -f1 || true)
+# The identifier list: one exact value per line, matched as plain text, ignoring case;
+# blank lines and lines starting with # are skipped. Values are never printed.
+identifiers=$(git config workbench.identifiers || true)
+if [ -n "$identifiers" ]; then
+  if [ ! -r "$identifiers" ]; then
+    echo "workbench: WARNING: the identifier list $identifiers can't be read; identifiers aren't checked." >&2
+  else
+    values=$(mktemp)
+    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' -e '/^#/d' "$identifiers" >"$values"
+    if [ -s "$values" ]; then
+      # Line numbers here are positions in $added, so each maps back to its file:line.
+      more=$(printf '%s\n' "$added" | cut -f2- | grep -n -i -F -f "$values" | cut -d: -f1 || true)
+      for n in $more; do
+        found="$found
+$(printf '%s\n' "$added" | sed -n "${n}p" | cut -f1)"
+      done
+    fi
+    rm -f "$values"
+  fi
+fi
+found=$(printf '%s\n' "$found" | sed '/^$/d' | sort -u)
+if [ -n "$found" ]; then
+  echo "workbench: refusing to commit what looks like a secret or private identifier at:" >&2
+  echo "$found" | sed 's/^/  /' >&2
+  status=1
+fi
+if [ "$status" -ne 0 ]; then
+  echo "Remove it (git restore --staged <file>, or edit the line). If it's a false" >&2
+  echo "positive, commit with --no-verify and say why in the commit message." >&2
+fi
+exit $status

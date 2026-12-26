@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+from pathlib import Path
 
 import pytest
 
@@ -31,12 +33,36 @@ class _DeprecationReports(logging.Handler):
             self.reports.append(message)
 
 
+# Home Assistant reports some deprecated uses once, when a module is imported, which can
+# happen while pytest collects the tests, before any test runs. This listens for the
+# whole session, so those fail the run too (2.6).
+_SESSION_REPORTS = _DeprecationReports()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    logging.getLogger().addHandler(_SESSION_REPORTS)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    logging.getLogger().removeHandler(_SESSION_REPORTS)
+    reports = sorted({" ".join(report.split()) for report in _SESSION_REPORTS.reports})
+    record = os.environ.get("KEEPING_UP_DEPRECATIONS")
+    if record:
+        # The Keeping up workflow (7.5) collects them instead of failing.
+        with Path(record).open("a", encoding="utf-8") as file:
+            file.writelines(report + "\n" for report in reports)
+    elif reports:
+        print("\nDeprecated uses Home Assistant reported:", *reports, sep="\n- ")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
 @pytest.fixture(autouse=True)
 def no_deprecated_use():
     """Fail any test in which Home Assistant reports a deprecated use by this integration.
 
     Listens from the start of the test's setup to the end of its teardown, so setup
-    fixtures and unloading count too.
+    fixtures and unloading count too. When KEEPING_UP_DEPRECATIONS names a file (the
+    Keeping up workflow, 7.5), the session listener collects them instead.
     """
     handler = _DeprecationReports()
     root = logging.getLogger()
@@ -45,7 +71,8 @@ def no_deprecated_use():
         yield
     finally:
         root.removeHandler(handler)
-    assert not handler.reports, handler.reports
+    if not os.environ.get("KEEPING_UP_DEPRECATIONS"):
+        assert not handler.reports, handler.reports
 
 
 @pytest.fixture(autouse=True)

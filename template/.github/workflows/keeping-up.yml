@@ -1,0 +1,102 @@
+name: Keeping up
+
+# Keeping up with Home Assistant (7.5): the tests on the newest beta and on the next
+# Python, the deprecated uses Home Assistant reports, and developer blog posts that name
+# what the integration imports, each turned into an issue labeled keeping-up. It never
+# changes code; the daily Tests workflow covers the newest release.
+on:
+  schedule:
+    - cron: "53 8 * * 1" # weekly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: latest
+            pre: ""
+            next: ""
+          - name: beta
+            pre: "--pre"
+            next: ""
+          - name: next-python
+            pre: ""
+            next: "--next"
+    name: probe (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Python version
+        id: python
+        env:
+          PRE: ${{ matrix.pre }}
+          NEXT: ${{ matrix.next }}
+        run: echo "version=$(python3 scripts/ha_python.py $PRE $NEXT pytest-homeassistant)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ steps.python.outputs.version }}
+          allow-prereleases: true
+      - name: Tests, recording deprecated uses
+        id: tests
+        continue-on-error: true
+        env:
+          PRE: ${{ matrix.pre }}
+          KEEPING_UP_DEPRECATIONS: ${{ runner.temp }}/deprecations.txt
+        run: |
+          pip install $PRE pytest-homeassistant -r requirements_test.txt -r requirements_ci.txt
+          pytest -q
+      - name: Record the result
+        env:
+          NAME: ${{ matrix.name }}
+          OUTCOME: ${{ steps.tests.outcome }}
+          PYTHON: ${{ steps.python.outputs.version }}
+          KEEPING_UP_DEPRECATIONS: ${{ runner.temp }}/deprecations.txt
+        run: |
+          ha=$(python -c "from homeassistant.const import __version__ as v; print(v)" 2>/dev/null || echo unknown)
+          python3 scripts/keeping_up.py probe --name "$NAME" --outcome "$OUTCOME" \
+            --home-assistant "$ha" --python "$PYTHON" --out "probe-$NAME.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.name }}
+          path: probe-${{ matrix.name }}.json
+
+  blog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Developer blog posts that name what the integration imports
+        run: python3 scripts/keeping_up.py blog --out blog.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blog
+          path: blog.json
+
+  issues:
+    needs: [probe, blog]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    # The only job that writes, and only issues (7.5.5). It runs no code from a pull
+    # request: this workflow runs on a schedule, from the default branch.
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: findings
+      - name: Open, update and close keeping-up issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/keeping_up.py issues --dir findings
