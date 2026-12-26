@@ -924,9 +924,10 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
-def test_a_4_2_exception_doesnt_hide_a_reused_version(project):
+@pytest.mark.parametrize("again", ["0.9.0", "0.9.0:", "0.9.0.", "[0.9.0]", "v0.9.0,"])
+def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
-    (project / "CHANGELOG.md").write_text("# Changelog\n\n## 0.9.0\n\n## 0.9.0\n")
+    (project / "CHANGELOG.md").write_text(f"# Changelog\n\n## 0.9.0\n\n## {again}\n")
     errors = _errors(project)
     assert any("a version appears twice" in e for e in errors), errors
     assert any("the newest entry should be" in e for e in errors), errors
