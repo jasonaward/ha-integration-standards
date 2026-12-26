@@ -698,7 +698,7 @@ def test_no_exception_hides_the_adoption_file(project, rule, content):
     assert any(e.startswith(".standard-version:") for e in errors), errors
 
 
-@pytest.mark.parametrize("section", ["", "\n## Exceptions\n\n- 8.4: still needed.\n"])
+@pytest.mark.parametrize("section", ["", "\n## Exceptions\n\n- 8.4: Keep. Still true.\n"])
 def test_no_exception_hides_a_missing_verdict(project, section):
     _exceptions(
         project,
@@ -711,6 +711,30 @@ def test_no_exception_hides_a_missing_verdict(project, section):
     errors = check_standard.run(project, release=True).errors
     expected = "no verdict on the exception for 6.7.2" if section else "no '## Exceptions' section"
     assert any(expected in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("line", "accepted"),
+    [
+        ("- 6.7.2: Keep. No second reviewer yet.", True),
+        ("- 6.7.2: Change. The date passed.", True),
+        ("- 6.7.2: Remove. REVIEW.md exists now.", True),
+        ("- **6.7.2**: Keep: no second reviewer yet.", True),
+        ("- 6.7.2: Keep.", False),
+        ("- 6.7.2: not looked at", False),
+        ("- 6.7.2: Keepsake.", False),
+        ("- 6.7.21: Keep. Another rule.", False),
+        ("- 6.6.1: Keep. Unlike 6.7.2: Keep. Another rule.", False),
+        ("- 6.7.2: Keep.\n- 6.6.1: Keep. Evidence for another rule.", False),
+    ],
+)
+def test_a_verdict_is_a_word_and_evidence(project, line, accepted):
+    _exceptions(project, "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+    audits = project / "docs/audits"
+    audits.mkdir(parents=True, exist_ok=True)
+    (audits / "0.1.0b1.md").write_text(f"# Audit\n\n## Exceptions\n\n{line}\n")
+    errors = check_standard.run(project, release=True).errors
+    assert any("exception for 6.7.2" in e for e in errors) is not accepted, errors
 
 
 def test_malformed_exceptions_fail(project):
@@ -747,12 +771,12 @@ def test_a_release_has_no_adopting_exceptions_and_audits_each(project):
     assert any("'## Exceptions' section" in e for e in errors), errors
     _exceptions(project, "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
     (project / "docs/audits/0.1.0.md").write_text(
-        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.6.1: still needed.\n"
+        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.6.1: Keep. Still true.\n"
     )
     errors = check_standard.run(project, release=True).errors
     assert any("no verdict on the exception for 6.7.2" in e for e in errors), errors
     (project / "docs/audits/0.1.0.md").write_text(
-        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.7.2: still needed; evidence.\n"
+        _audit_report("0.1.0") + "\n## Exceptions\n\n- 6.7.2: Keep. Evidence.\n"
     )
     errors = check_standard.run(project, release=True).errors
     assert [e for e in errors if "8.4" in e or "REVIEW.md" in e] == [], errors
@@ -984,7 +1008,22 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
-@pytest.mark.parametrize("again", ["0.9.0", "0.9.0:", "0.9.0.", "[0.9.0]", "v0.9.0,"])
+@pytest.mark.parametrize(
+    "again",
+    [
+        "0.9.0",
+        "0.9.0:",
+        "0.9.0.",
+        "[0.9.0]",
+        "v0.9.0,",
+        "**0.9.0**",
+        " 0.9.0",
+        "V0.9.0",
+        "(0.9.0)",
+        "0.9.0_",
+        "`0.9.0`",
+    ],
+)
 def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
     (project / "CHANGELOG.md").write_text(f"# Changelog\n\n## 0.9.0\n\n## {again}\n")

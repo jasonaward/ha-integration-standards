@@ -1112,8 +1112,10 @@ work is committed as it goes.
      warns on an exception for a rule that now passes. The weekly report (7.6) lists
      exceptions due within 14 days.
    - **Every audit** (4.3.4) has an `## Exceptions` section with a verdict on each row:
-     still needed, with evidence, or remove it. The release check fails if a row has no
-     verdict.
+     a bullet with the rule, then `Keep` (still needed), `Change` (its reason, kind or
+     date is no longer right) or `Remove` (no longer needed), then the evidence, for
+     example `- 6.7.2: Keep. No second reviewer yet.` The release check fails if a row
+     has no such verdict.
 5. **Adopting in an existing project.** First decide, by 4.1, whether the project
    restarts as a new repository (not yet published for others) or adopts in place
    (published). Users' setups are protected throughout (6.3): the domain, unique IDs and

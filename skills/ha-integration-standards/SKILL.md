@@ -28,7 +28,8 @@ projects in that situation. A must a project can't meet is a row in
 Kind `Permanent` (date `Permanent`), `Temporary` or `Adopting` (a date the maintainer
 chooses and may move with a new reason), approved by the maintainer; the check turns
 excepted errors into notices and fails a past date; each audit has an `## Exceptions`
-section with a verdict per row; privacy, security, account security, identity, release
+section with a verdict per row (`- <rule>: Keep`, `Change` or `Remove`, then the
+evidence); privacy, security, account security, identity, release
 safeguards, license, `.standard-version`, `CODEOWNERS` and Home Assistant's own rules
 can't be excepted. Dated facts
 ("in November 2026") are checked before they're relied on.

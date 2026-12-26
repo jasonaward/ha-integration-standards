@@ -102,7 +102,7 @@
   can't meet is recorded in `docs/exceptions.md`, as Permanent, Temporary or Adopting,
   with why it isn't met and the date the maintainer expects it, approved by the
   maintainer; the check turns excepted errors into notices, and each audit gives a
-  verdict on every exception; privacy, security, identity, release safeguards, license,
+  verdict on every exception (`Keep`, `Change` or `Remove`, with evidence); privacy, security, identity, release safeguards, license,
   the adoption file, `CODEOWNERS` and Home Assistant's own rules can't be excepted.
 - **Maintainer's approval**: `.github/CODEOWNERS` names the maintainer as the only owner
   of every file, and `main` requires a code owner's approval, so no one else's review,

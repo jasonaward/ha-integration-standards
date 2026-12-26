@@ -611,7 +611,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?m)^## \[?v?(\d(?:[\w.+-]*\w)?)", text)
+    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d(?:[\w.+-]*[a-z\d])?)", text)
     if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
@@ -1092,9 +1092,16 @@ def check_release(p: Project) -> None:
                 p.report.error(name, "no '## Exceptions' section with a verdict on each", "4.3.4")
             for row in rows:
                 if verdicts and not re.search(
-                    rf"(?<![\d.]){re.escape(row['rule'])}(?![\d])", verdicts
+                    rf"(?m)^- [*`]*{re.escape(row['rule'])}[*`]*: [*`]*(Keep|Change|Remove)\b"
+                    r"[^\w\n]+\w",
+                    verdicts,
                 ):
-                    p.report.error(name, f"no verdict on the exception for {row['rule']}", "4.3.4")
+                    p.report.error(
+                        name,
+                        f"no verdict on the exception for {row['rule']} "
+                        f"('- {row['rule']}: Keep, Change or Remove. <evidence>')",
+                        "4.3.4",
+                    )
         for row in exception_rows(p):
             if row["kind"] == "Adopting" and "b" not in p.version:
                 p.report.error(
