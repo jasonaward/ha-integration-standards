@@ -662,6 +662,21 @@ def test_no_exception_hides_the_adoption_file(project, rule, content):
     assert any(e.startswith(".standard-version:") for e in errors), errors
 
 
+@pytest.mark.parametrize("section", ["", "\n## Exceptions\n\n- 8.4: still needed.\n"])
+def test_no_exception_hides_a_missing_verdict(project, section):
+    _exceptions(
+        project,
+        "| 8.4 | Temporary | Waiting. | 2099-01-01 | Jason Ward |",
+        "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |",
+    )
+    audits = project / "docs/audits"
+    audits.mkdir(parents=True, exist_ok=True)
+    (audits / "0.1.0b1.md").write_text(f"# Audit\n{section}")
+    errors = check_standard.run(project, release=True).errors
+    expected = "no verdict on the exception for 6.7.2" if section else "no '## Exceptions' section"
+    assert any(expected in e for e in errors), errors
+
+
 def test_malformed_exceptions_fail(project):
     _exceptions(
         project,

@@ -1075,12 +1075,12 @@ def check_release(p: Project) -> None:
             part = re.split(r"^## Exceptions\s*$", text, maxsplit=1, flags=re.MULTILINE)
             verdicts = part[1].split("\n## ", 1)[0] if len(part) == 2 else ""
             if not verdicts:
-                p.report.error(name, "no '## Exceptions' section with a verdict on each", "8.4")
+                p.report.error(name, "no '## Exceptions' section with a verdict on each", "4.3.4")
             for row in rows:
                 if verdicts and not re.search(
                     rf"(?<![\d.]){re.escape(row['rule'])}(?![\d])", verdicts
                 ):
-                    p.report.error(name, f"no verdict on the exception for {row['rule']}", "8.4")
+                    p.report.error(name, f"no verdict on the exception for {row['rule']}", "4.3.4")
         for row in exception_rows(p):
             if row["kind"] == "Adopting" and "b" not in p.version:
                 p.report.error(
