@@ -140,10 +140,6 @@ they don't cover.
      what the tests need besides Home Assistant's test package in
      `requirements_test.txt`; neither has a package that Home Assistant or its test
      package pins itself, so each job can install.
-
-   _Should_: a weekly scheduled run against Home Assistant's latest beta, with
-   `pytest-homeassistant` at the same beta, to catch breaking changes before users meet
-   them. Its failures warn rather than block.
 7. **Minimum Home Assistant version.** Declared in `hacs.json` as `homeassistant`, where
    the Marketplace uses it to offer each user the newest release that supports their
    version, and in the README's Prerequisites. It's 2026.3.1 or later: 2026.3 is the first

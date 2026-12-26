@@ -34,8 +34,7 @@
 - **Domain**: never one of Home Assistant's own integrations, checked by a test.
 - **Tests**: Home Assistant's own `pytest-homeassistant` replaces the retired
   `pytest-homeassistant-custom-component` (kept only for minimum versions before 2026.11),
-  installed with its `bluetooth` extra;
-  the latest stable release is really tested, and _should_, the latest beta weekly;
+  installed with its `bluetooth` extra; the latest stable release is really tested;
   tests fail when Home Assistant reports a deprecated use by the project's code, through
   its frame helper or a deprecated constant's logger; CI tools and test requirements
   pinned, never alongside a package Home Assistant pins; above 95% line coverage per
