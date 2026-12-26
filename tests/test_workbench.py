@@ -327,3 +327,15 @@ def test_a_failed_prune_is_reported(project: Path, env: dict[str, str]) -> None:
     assert result.returncode == 1
     assert "FAILED       wip" in result.stderr
     assert "ha-acme-heater/wip" in _remote_branches(env)
+
+
+def test_save_keeps_files_that_belong_to_no_project(tmp_path: Path, env: dict[str, str]) -> None:
+    clone = tmp_path / "workbench"
+    shutil.copytree(WORKBENCH, clone)
+    _git(clone, "init", "-q", "-b", "main", env=env)
+    _git(clone, "remote", "add", "origin", env["WORKBENCH_URL"], env=env)
+    note = tmp_path / "note.md"
+    note.write_text("# Note\n")
+    subprocess.run(["sh", str(clone / "scripts/save.sh"), str(note)], env=env, check=True)
+    remote = Path(env["WORKBENCH_URL"])
+    assert _git(remote, "show", "main:files/note.md", env=env) == "# Note\n"

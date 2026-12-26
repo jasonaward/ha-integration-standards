@@ -120,6 +120,11 @@ NO_TEST_BUILD = {"2026.3.0"}
 # The standard's should: a minimum no older than about 12 months (2.7).
 MINIMUM_MAX_AGE_MONTHS = 12
 # Workflows a project must have (section 7), by file name.
+INTEGRATION_FILES = {
+    "manifest.json": "2.3",
+    "quality_scale.yaml": "2.1",
+    "translations/en.json": "7.1",
+}
 REQUIRED_WORKFLOWS = {
     "tests.yml": "2.6",
     "validate.yml": "2.6",
@@ -456,14 +461,14 @@ def check_integration(p: Project) -> None:
         r.error(
             "custom_components",
             f"expected exactly one integration, found {len(domains)}",
-            "7.1",
+            "2.4",  # HACS's layout; without it, little else can be checked
         )
         return
     p.domain = domains[0].name
     base = f"custom_components/{p.domain}"
-    for name in ("manifest.json", "quality_scale.yaml", "translations/en.json"):
+    for name, rule in INTEGRATION_FILES.items():
         if not p.path(f"{base}/{name}").is_file():
-            r.error(f"{base}/{name}", "missing", "7.1")
+            r.error(f"{base}/{name}", "missing", rule)
     if p.path(f"{base}/strings.json").is_file():
         r.error(
             f"{base}/strings.json",
@@ -591,7 +596,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     if len(set(versions)) != len(versions):
-        p.report.error("CHANGELOG.md", "a version appears twice", "4.2")
+        p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
     for heading, body in re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
@@ -605,7 +610,9 @@ def check_changelog(p: Project) -> None:
                 f"**Action needed:** should be the first bullet in '## {heading}'",
                 "4.2",
             )
-    if p.version and (not versions or versions[0] != p.version):
+    if p.version and not versions:
+        p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
+    elif p.version and versions[0] != p.version:
         p.report.error("CHANGELOG.md", f"the newest entry should be {p.version}", "4.1")
 
 
@@ -1118,9 +1125,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
                 r.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
         if where.endswith("/tests.yml"):
             scheduled = "schedule:" in content
-            if p.minimum_ha and f"homeassistant=={p.minimum_ha}" not in re.sub(
-                r"\[[\w,-]+\]==", "==", content
-            ):
+            if p.minimum_ha and not _tests_version(content, p.minimum_ha):
                 r.error(where, f"no job tests the minimum version, {p.minimum_ha}", "2.7")
     if not scheduled:
         r.warn(
@@ -1180,6 +1185,16 @@ def check_repository(p: Project, files: list[Path]) -> None:
                 continue
             r.error(rel, "email address that isn't allowed by the standard", "3.3")
             break
+
+
+def _tests_version(workflow: str, version: str) -> bool:
+    """Does a job install this Home Assistant version, or the retired test package pinned
+    to one build, whose Home Assistant version only the job itself shows (2.6)?"""
+    text = re.sub(r"(?m)(^|\s)#.*$", "", workflow)
+    return bool(
+        re.search(rf"homeassistant(\[[\w,-]+\])?=={re.escape(version)}(?![\w.])", text)
+        or re.search(r"pytest-homeassistant-custom-component==\d", text)
+    )
 
 
 def _is_date(text: str) -> bool:
@@ -1271,16 +1286,18 @@ def apply_exceptions(p: Project, today: date | None = None) -> None:
             )
         else:
             valid.append(row)
-    kept, used = [], set()
-    for message in r.errors:
-        rule = FINDING_RULE.search(message)[1]
-        match = next((row for row in valid if _covers(row["rule"], rule)), None)
-        if match is None or message.split(":")[0] in (EXCEPTIONS, *NEVER_EXCEPTED_FILES):
-            kept.append(message)
-        else:
-            used.add(match["rule"])
-            r.notices.append(f"{message} [excepted: {match['kind']}, {match['expected']}]")
-    r.errors[:] = kept
+    used = set()
+    for findings in (r.errors, r.warnings):
+        kept = []
+        for message in findings:
+            rule = FINDING_RULE.search(message)[1]
+            match = next((row for row in valid if _covers(row["rule"], rule)), None)
+            if match is None or message.split(":")[0] in (EXCEPTIONS, *NEVER_EXCEPTED_FILES):
+                kept.append(message)
+            else:
+                used.add(match["rule"])
+                r.notices.append(f"{message} [excepted: {match['kind']}, {match['expected']}]")
+        findings[:] = kept
     checked = checked_rules()
     for row in valid:
         if row["rule"] not in used and any(_covers(row["rule"], s) for s in checked):

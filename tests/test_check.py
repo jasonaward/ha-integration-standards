@@ -813,7 +813,8 @@ def test_a_project_adopting_in_stages_can_except_what_8_5_says(project):
         project,
         *(f"| {rule} | Adopting | Stage 4. | 2099-01-01 | Jason Ward |" for rule in ("5.1", "4.2")),
     )
-    assert not any("(5.1" in e or "(4.2)" in e for e in _errors(project)), _errors(project)
+    # The minimum version (2.7) can't be excepted, and this README still gives it.
+    assert _errors(project) == []
 
 
 def test_license_and_notice_are_never_excepted_but_other_files_can_be(project):
@@ -870,3 +871,63 @@ def test_only_the_tests_workflow_schedule_counts(project):
     tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
     report = check_standard.run(project)
     assert any("no scheduled run" in w for w in report.warnings), report.warnings
+
+
+def test_a_7_1_exception_never_hides_the_quality_scale_or_the_rest(project):
+    _exceptions(project, "| 7.1 | Permanent | Later. | Permanent | Jason Ward |")
+    scale = next(project.glob("custom_components/*/quality_scale.yaml"))
+    text = scale.read_text(encoding="utf-8")
+    scale.unlink()
+    assert any("quality_scale.yaml: missing" in e for e in _errors(project))
+    scale.write_text(text)
+    (project / "custom_components/another").mkdir()
+    assert any("exactly one integration" in e for e in _errors(project))
+
+
+def test_no_finding_a_never_excepted_rule_needs_is_under_another():
+    """Every file the check requires, where 8.4 allows no exception, is under that rule."""
+    files = {
+        **check_standard.REQUIRED_FILES,
+        **check_standard.REQUIRED_WORKFLOWS,
+        **check_standard.INTEGRATION_FILES,
+    }
+    exceptable = {
+        name
+        for name, rule in files.items()
+        if not any(check_standard._covers(n, rule) for n in check_standard.NEVER_EXCEPTED)
+    } - set(check_standard.NEVER_EXCEPTED_FILES)
+    assert exceptable == {
+        "README.md",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "CODE_OF_CONDUCT.md",
+        ".standard-version",
+        ".github/pull_request_template.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "standard.yml",
+        "translations/en.json",
+    }
+
+
+@pytest.mark.parametrize(
+    ("install", "tested"),
+    [
+        ("homeassistant==2026.3.1", True),
+        ("pytest-homeassistant[bluetooth]==2026.3.1", True),
+        ("pytest-homeassistant-custom-component==0.13.318", True),
+        ("homeassistant==2026.3.10", False),
+        ("homeassistant==2026.9.0 # was homeassistant==2026.3.1", False),
+    ],
+)
+def test_which_installs_test_the_minimum(install, tested):
+    workflow = f"      - packages: {install}\n"
+    assert check_standard._tests_version(workflow, "2026.3.1") is tested
+
+
+def test_an_excepted_warning_is_a_notice(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    _exceptions(project, "| 7.5.1 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+    report = check_standard.run(project)
+    assert not any("7.5.1" in w for w in report.warnings), report.warnings
+    assert any("no scheduled run" in n for n in report.notices), report.notices

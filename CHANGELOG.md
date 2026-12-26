@@ -15,7 +15,8 @@
   library on PyPI.
 - **Action needed:** (code: 5.5, 6.2.5, 6.5, 6.6.2, 6.6.3, 6.8.1, 6.8.2, 6.8.3) drop any
   polling-interval option, and build and test the behavior these rules describe: resilience
-  and, where they apply, untested variants. The check can't tell whether these are done.
+  and, where they apply, untested variants. The check finds a polling option, but can't
+  tell whether the rest is done.
 - **Action needed:** (settings: 6.2.3, 6.2.7, 7.4) do the maintainer's setup.
 - **Home Assistant's rules first, read as written**: quality-scale claims hold against the
   rule's current text, not by a technicality, and `exempt` only under the rule's own

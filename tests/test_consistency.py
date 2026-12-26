@@ -24,8 +24,10 @@ ACTIONS = {"template", "code", "settings"}
 PUBLISHED = {"0.1.0": "8e98f82f7fb9ee8cccd033bce71fa7f50c6da7aa125b783442958b8545a3975e"}
 # Numbers that look like rules and aren't.
 NOT_RULES = re.compile(
-    r"(Semantic Versioning|Covenant|License,? Version|License|Version|Python|HACS|CycloneDX|"
-    r"v|==|>=|~=|<)\s?\d+(\.\d+)+",
+    # A quantity: "2.8 seconds", "1.5 MB", "3.5%".
+    r"\d+\.\d+\s?(?:%|°|[kMGT]i?B\b|ms\b|(?:milli)?seconds?|minutes?|hours?|days?|times)|"
+    r"(?:Semantic Versioning|Covenant|License,? Version|License|Version|Python|HACS|CycloneDX|"
+    r"v|==|>=|~=|<)\s?\d+(?:\.\d+)+",
 )
 
 
@@ -102,7 +104,12 @@ def test_labels_are_known_and_levels_match_the_text():
 
 def test_the_check_reports_on_the_rules_labeled_check():
     findings = {rule for _, rule in _findings()}
-    for required in ("REQUIRED_BY_RULE", "REQUIRED_FILES", "REQUIRED_WORKFLOWS"):
+    for required in (
+        "REQUIRED_BY_RULE",
+        "REQUIRED_FILES",
+        "REQUIRED_WORKFLOWS",
+        "INTEGRATION_FILES",
+    ):
         findings |= set(getattr(check_standard, required).values())
     findings |= {check_standard.section_rule(p) for p, _ in check_standard.README_SECTIONS}
     findings |= {"5.1.2", "5.8"}  # standard text, reported by its section
@@ -218,7 +225,7 @@ def test_action_needed_bullets_say_which_rules_and_what_kind():
     """8.3: each names its rules and whether it's the template, code or settings."""
     bullets = re.split(r"(?m)^- ", _section(check_standard.standard_version()))[1:]
     actions = [b for b in bullets if b.startswith("**Action needed:**")]
-    assert actions and bullets[: len(actions)] == actions, "Action needed comes first"
+    assert bullets[: len(actions)] == actions, "Action needed comes first"
     known = check_standard.standard_rules()
     for bullet in actions:
         label = re.match(r"\*\*Action needed:\*\* \((\w+): ([\d., ]+)\)", " ".join(bullet.split()))

@@ -219,3 +219,12 @@ def test_the_token_never_leaves_githubs_api(monkeypatch):
     fetch("GET", "https://api.scorecard.dev/projects/github.com/r", None)
     assert seen[0][1] == "Bearer secret"
     assert seen[1][1] is None
+
+
+def test_expiring_and_unset_tokens_are_reported(monkeypatch):
+    now = datetime(2027, 1, 1, tzinfo=UTC)
+    monkeypatch.setenv("READ_TOKEN_EXPIRES", "2027-01-20")
+    monkeypatch.setenv("NOTICE_TOKEN_EXPIRES", "2027-06-01")
+    assert reports.token_warning(now) == "- **Token**: READ_TOKEN expires in 19 days\n"
+    monkeypatch.delenv("NOTICE_TOKEN_EXPIRES")
+    assert "set the NOTICE_TOKEN_EXPIRES variable" in reports.token_warning(now)
