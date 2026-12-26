@@ -545,6 +545,8 @@ def test_minimum_age():
 def test_old_minimum_warns(project):
     _edit(project, "hacs.json", '"2026.3.1"', '"2026.4.0"')
     _edit(project, "README.md", "Home Assistant 2026.3 or later", "Home Assistant 2026.4 or later")
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("==2026.3.1", "==2026.4.0"))
     check_standard.date = _FixedDate
     try:
         report = check_standard.run(project)
@@ -552,8 +554,6 @@ def test_old_minimum_warns(project):
         import datetime
 
         check_standard.date = datetime.date
-    tests = project / ".github/workflows/tests.yml"
-    tests.write_text(tests.read_text(encoding="utf-8").replace("==2026.3.1", "==2026.4.0"))
     assert report.errors == []
     assert any("more than 12 months old" in w for w in report.warnings), report.warnings
 
