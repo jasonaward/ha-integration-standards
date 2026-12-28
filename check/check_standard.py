@@ -233,13 +233,17 @@ class Project:
 
 def _heading_versions(text: str) -> list[str]:
     """Every version (4.1) that starts a second-level or HTML heading, however it's formatted."""
+    # An example in a fenced code block isn't a heading.
+    text = re.sub(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[`~]*[ \t]*$|\Z)", "", text)
     found = []
     for line in text.splitlines():
         heading = re.match(r" {0,3}(?:##[ \t]+|<h[1-6]\b[^>]*>)(.*)", line, re.IGNORECASE)
         if heading:
             plain = re.sub(r"<[^>]*>", "", heading[1]).lstrip("[(*_` \t")
             version = re.match(
-                r"v?(0\.\d+\.\d+(?:b\d+)?)(?![a-z\d]|[-+.][a-z\d])", plain, re.IGNORECASE
+                r"v?(0\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:b[1-9]\d*)?)(?![a-z\d]|[-+.][a-z\d])",
+                plain,
+                re.IGNORECASE,
             )
             if version:
                 found.append(version[1])
@@ -249,7 +253,8 @@ def _heading_versions(text: str) -> list[str]:
 def _other_badge(target: str) -> bool:
     """True for a badge that isn't an install button or Scorecard's, judged by its host."""
     # An image's target can be in angle brackets, and a title can follow it.
-    url = target.strip().split(">")[0].lstrip("<").split(" ")[0]
+    target = target.strip()
+    url = target[1:].split(">")[0] if target.startswith("<") else target.split(" ")[0]
     try:
         parts = urlsplit(url)
         host, path = parts.hostname or "", parts.path
@@ -1119,10 +1124,11 @@ def check_release(p: Project) -> None:
             rules = [row["rule"] for row in rows]
             for rule in dict.fromkeys(rules):
                 found = re.findall(
-                    rf"(?m)^ {{0,3}}[-*+][ \t]+[*`]*{re.escape(rule)}[*`]*:"
-                    r"[ \t]+[*`]*(?:Keep|Change|Remove)\b"
-                    # The evidence may continue on an indented line, but not in another bullet.
-                    r"[^\w\n]*(?:\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+[^\w\n]*)?\w",
+                    rf"(?m)^ {{0,3}}[-*+][ \t]+[*_`]*{re.escape(rule)}[*_`]*:"
+                    r"[ \t]+[*_`]*(?:Keep|Change|Remove)(?![a-zA-Z\d])(?:[^\w\n]|_)*"
+                    # The evidence may follow on an indented line, but not in another bullet.
+                    r"(?:(?:\n[ \t]*)*\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+(?:[^\w\n]|_)*)?"
+                    r"[^\W_]",
                     verdicts,
                 )
                 if verdicts and len(found) < rules.count(rule):

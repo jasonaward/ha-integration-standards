@@ -724,6 +724,9 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("* 6.7.2: Keep. No second reviewer yet.", True),
         ("-  6.7.2:  Keep.  No second reviewer yet.", True),
         ("  - 6.7.2: Keep. No second reviewer yet.", True),
+        ("- _6.7.2_: Keep. No second reviewer yet.", True),
+        ("- 6.7.2: Keep.\n\n  No second reviewer yet.", True),
+        ("- 6.7.2: Keep.\n\n  - 6.6.1: Keep. Evidence for another rule.", False),
         ("    - 6.7.2: Keep. A code block, not a bullet.", False),
         ("+ 6.7.2: Keep. No second reviewer yet.", True),
         ("- 6.7.2: Keep.", False),
@@ -733,6 +736,8 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep.\n  1. 6.6.1: Remove. Evidence for another rule.", False),
         ("- 6.7.2: not looked at", False),
         ("- 6.7.2: Keepsake.", False),
+        ("- 6.7.2: _Keep_.", False),
+        ("- 6.7.2: _Keep_. No second reviewer yet.", True),
         ("- 6.7.21: Keep. Another rule.", False),
         ("- 6.6.1: Keep. Unlike 6.7.2: Keep. Another rule.", False),
         ("- 6.7.2: Keep.\n- 6.6.1: Keep. Evidence for another rule.", False),
@@ -764,6 +769,7 @@ def test_each_row_needs_its_own_verdict(project):
     [
         ("https://img.shields.io/github/v/release/acme/heater", True),
         ("https://shields.io/x.svg", True),
+        ("<docs/images/build badge.svg>", True),
         ("<https://img.shields.io/github/v/release/acme/heater>", True),
         ('https://img.shields.io/x.svg "Version"', True),
         ("https://example.com/badge.svg", True),
@@ -1055,6 +1061,15 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
+@pytest.mark.parametrize("fence", ["```", "~~~~"])
+def test_an_example_in_a_code_block_isnt_a_release(project, fence):
+    text = (project / "CHANGELOG.md").read_text()
+    example = f"\n- **Docs**: an example:\n  {fence}html\n  <h2>0.1.0b1</h2>\n  {fence}\n"
+    (project / "CHANGELOG.md").write_text(text.rstrip("\n") + "\n" + example)
+    errors = _errors(project)
+    assert not any("a version appears twice" in e for e in errors), errors
+
+
 @pytest.mark.parametrize(
     "heading",
     [
@@ -1064,6 +1079,7 @@ def test_which_lines_name_the_minimum(line, named):
         "**2027.01 migration**",
         "**2027.01.15**",
         "**0.9.migration**",
+        "**0.09.0 migration**",
     ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
