@@ -162,7 +162,8 @@ AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Context:", "Live
 # Headings some changelogs use inside a version's entry.
 SUBSECTIONS = {
     "added", "changed", "deprecated", "removed", "fixed", "security", "breaking changes",
-    "bug fixes", "features", "enhancements", "action needed", "notes",
+    "bug fixes", "features", "enhancements", "action needed", "notes", "changes", "fixes",
+    "new", "new features", "improvements", "improved", "updated", "other changes",
 }  # fmt: skip
 LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
 BRAND_REQUIRED = {
@@ -291,6 +292,7 @@ class Markdown:
 
     def __init__(self, text: str) -> None:
         self.blocks: list[Block] = []
+        self.nested: list[Block] = []  # headings in list items
         self.visible: list[str] = []  # every line that isn't in a comment or code block
         self.items: list[Block] = []  # the open list items, outermost first
         self.paragraph: list[str] = []  # the open paragraph
@@ -314,8 +316,7 @@ class Markdown:
             self.items[-1].lines.append(content)
 
     def _heading(self, level: int, lines: list[str], line: int) -> None:
-        if not self.items:
-            self.blocks.append(Block(level, lines, line=line))
+        (self.nested if self.items else self.blocks).append(Block(level, lines, line=line))
 
     def _close_html(self) -> None:
         if not self.html:
@@ -515,7 +516,8 @@ def _versions(text: str) -> tuple[list[str], list[str]]:
             plain.append(re.sub(r"\W+$", "", plain_number[1]))
         number = re.match(
             r"[\[(]*(?:(?:version|release) )?v?"
-            r"(\d+(?:\.\d+)+(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)"
+            r"(\d+(?:\.\d+)+(?: (?:alpha|beta|b|rc)(?: ?\d+)?(?![a-z])"
+            r"|[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)"
             r"(?![a-z\d]|\.\d|\s+[a-z])",  # a title that only mentions a version isn't its entry
             block.text,
             re.IGNORECASE,
@@ -566,7 +568,7 @@ def _verdicts(text: str) -> list[str] | None:
                 if below.parent is item and not (other and other[1] in rules):
                     evidence.append(below.text)
             # A choice left open or a placeholder isn't evidence.
-            empty = r"(?i)\b(?:or|keep|change|remove|undecided|todo|tbd)\b"
+            empty = r"(?i)^\W*(?:todo|tbd)\b.*|\b(?:or|keep|change|remove|undecided|to do)\b"
             if item.code or any(re.search(r"\w", re.sub(empty, "", part)) for part in evidence):
                 found.append(match[1])
     return found if seen else None
@@ -993,7 +995,7 @@ def check_changelog(p: Project) -> None:
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
     every, entries = _versions(text)
-    if len(set(every)) != len(every) or len(set(entries)) != len(entries):
+    if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
@@ -1029,7 +1031,8 @@ def _check_release_notes(p: Project, text: str) -> None:
         return
     start, end = found
     lines = text.split("\n")
-    headings = {block.line: block for block in Markdown(text).blocks if block.level}
+    read = Markdown(text)
+    headings = {block.line: block for block in read.blocks if block.level}
     hides = "a comment, code or HTML hides a '## ' line that the release's notes would"
     problem = ""
     copies = [
@@ -1043,7 +1046,10 @@ def _check_release_notes(p: Project, text: str) -> None:
         problem = f"{hides} skip: line {copies[0] + 1}"
     elif end < len(lines) and end not in headings:
         problem = f"{hides} end at: line {end + 1}"
-    elif end < len(lines) and headings[end].text.lower() in SUBSECTIONS:
+    elif (
+        end < len(lines)
+        and " ".join(re.findall(r"[a-z]+|\d+", headings[end].text.lower())) in SUBSECTIONS
+    ):
         problem = (
             f"'{lines[end].strip()}' would end the release's notes: put its bullets in the entry"
         )
@@ -1051,16 +1057,19 @@ def _check_release_notes(p: Project, text: str) -> None:
         r"\w", _inline("\n".join(Markdown("\n".join(lines[start + 1 : end])).visible))
     ):
         problem = f"the entry for {p.version} has no notes"
-    for line, block in headings.items():
+    for block in [*headings.values(), *read.nested]:
+        line = block.line
         other = re.match(
             r"\[?v?(\d+(?:\.\d+)+\S*)[\]): -]*(?:\(?\d[\d-]*(?:, beta)?\)?)?$", block.text
         )
-        if start < line < end and (
-            block.level <= 2 or (other and other[1].rstrip("])") != p.version)
+        if not start < line < end or lines[line].startswith(f"## {p.version} ("):
+            continue
+        if (block.level <= 2 and line in headings) or (
+            other and other[1].rstrip("])") != p.version
         ):
             problem = problem or (
                 f"the release's notes would include '{block.text}' (line {line + 1}): "
-                "start it with '## '"
+                "start an older version's heading with '## ', and use a bullet for the rest"
             )
     if problem:
         p.report.error("CHANGELOG.md", problem, "4.3.1")

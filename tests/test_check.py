@@ -11,6 +11,7 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from copier import run_copy
@@ -754,6 +755,9 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep | Change | Remove", False),
         ("- 6.7.2: Keep or remove. Undecided.", False),
         ("- 6.7.2: Keep. TODO", False),
+        ("- 6.7.2: Keep. TODO: add evidence", False),
+        ("- 6.7.2: Keep. To do.", False),
+        ("- 6.7.2: Keep. The README's TODO list is unrelated.", True),
         ("- 6.7.2: Keep. Change the date once a reviewer is found.", True),
         ("### Exceptions\n\n- 6.7.2: Keep. Two verdicts, one in a subsection.", True),
         ("## Rules\n\n### Exceptions\n\n- 6.7.2: Keep. Not the section.", False),
@@ -825,6 +829,9 @@ def test_each_row_needs_its_own_verdict(project):
         ("docs/images/badge.png", True),
         ("https://my.home-assistant.io/badges/brand.svg", False),
         ("https://api.scorecard.dev/projects/github.com/acme/heater/badge", False),
+        ("https://scorecard.example.com/badge.svg", True),
+        ("https://my.home-assistant.io/images/badge.svg", True),
+        ("https://img&#46;shields.io/x.svg", True),
         ("https://example.com/shields.io.png", False),
         ("https://notshields.io/x.svg", False),
     ],
@@ -1251,6 +1258,10 @@ def test_the_current_entry_counts_whatever_follows_its_number(project, heading):
         (f"{ENTRY}\n\n- A.\n\n ## 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
         (f"{ENTRY}\n\n- A.\n\n##\t0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
         (f"{ENTRY}\n\n- A.\n\n ## Older versions\n\n- B.", "would include 'Older"),
+        (f"{ENTRY}\n\n- A.\n\n  ## 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n### [0.0.9] - 2026-01-01\n\n- B.", "would include '[0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n## 🐛 Fixes:\n\n- B.", "would end"),
+        (f"{ENTRY}\n\n- A.\n\n## New features\n\n- B.", "would end"),
         (
             f"## Upgrading to 0.1.0b1\n\n- A.\n\n{ENTRY}\n\n- B.\n\n```\n## example\n```\n\n- C.",
             "hides a '## ' line",
@@ -1274,6 +1285,12 @@ def test_the_release_notes_are_the_entry(project, text, problem):
         f"<!--\n## [version] - date\n-->\n\n{ENTRY}\n\n- A.",
         f"{ENTRY}\n\n- A.\n\n### Highlights\n\n- B.\n\n### 0.1.0b1 in detail\n\n- C.",
         f"{ENTRY}\n\n- A.\n\n## Older releases\n\n- B.",
+        f"{ENTRY}\n\n- A.\n\n### [0.1.0b1]\n\n- B.",
+        f"{ENTRY}\n\n- A.\n\n### 2026.12.0 support\n\n- B.",
+        f"{ENTRY}\n\n- A.\n\n## Version 0.0.9 Beta 2\n\n- B.\n\n## Version 0.0.9 Beta 1\n\n- C.",
+        f"{ENTRY}\n\n- A.\n\n## 0.0.9 RC 2\n\n- B.\n\n## 0.0.9 RC 1\n\n- C.\n\n## 0.0.9\n\n- D.",
+        f"{ENTRY}\n\n- A.\n\n## 0.0.9: fixes\n\n- B.\n\n## 0.0.8 RC1\n\n- C.\n\n## 0.0.8\n\n- D.",
+        f"{ENTRY}\n\n- A.\n\n## **0.0.9**\n\n- B.\n\n## **0.0.9** beta 1\n\n- C.",
         f"## **0.1.0b1 migration guide**\n\n- A.\n\n{ENTRY}\n\n- B.",
         f"{ENTRY}\r\n\r\n- A.\r\n\r\n## 0.0.9 (2026-01-01)\r\n\r\n- B.\r",
     ],
@@ -1288,6 +1305,20 @@ def test_a_correct_entry_isnt_blocked(project, text):
 def test_a_heading_the_release_cant_find_fails(project, heading):
     errors = _changelog(project, f"{heading}\n\n- A.", excepted=False)
     assert any("no line starts with '## 0.1.0b1 ('" in e and "(4.2)" in e for e in errors), errors
+
+
+def test_a_repeated_entry_gives_one_error(project):
+    errors = _changelog(project, f"{ENTRY}\n\n- A.\n\n{ENTRY}\n\n- B.")
+    assert len(errors) == 1 and "appears twice" in errors[0], errors
+
+
+@pytest.mark.parametrize("name", sorted(check_standard.SUBSECTIONS))
+def test_no_subsection_can_end_the_notes(name):
+    report = check_standard.Report()
+    text = f"{ENTRY}\n\n- A.\n\n## {name.capitalize()}\n\n- B.\n"
+    project = SimpleNamespace(version="0.1.0b1", report=report)
+    check_standard._check_release_notes(project, text)
+    assert any("would end" in e for e in report.errors), report.errors
 
 
 def test_the_check_takes_the_release_notes_as_the_workflow_does(tmp_path):
