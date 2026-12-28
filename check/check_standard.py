@@ -611,7 +611,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d+\.[\w.+-]*[a-z\d])", text)
+    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d+\.\d+\.[\w.+-]*[a-z\d])", text)
     if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
@@ -1090,17 +1090,19 @@ def check_release(p: Project) -> None:
             verdicts = part[1].split("\n## ", 1)[0] if len(part) == 2 else ""
             if not verdicts:
                 p.report.error(name, "no '## Exceptions' section with a verdict on each", "4.3.4")
-            for row in rows:
-                if verdicts and not re.search(
-                    rf"(?m)^- [*`]*{re.escape(row['rule'])}[*`]*: [*`]*(Keep|Change|Remove)\b"
+            rules = [row["rule"] for row in rows]
+            for rule in dict.fromkeys(rules):
+                found = re.findall(
+                    rf"(?m)^[-*+] [*`]*{re.escape(rule)}[*`]*: [*`]*(?:Keep|Change|Remove)\b"
                     # The evidence may continue on an indented line, but not in another bullet.
                     r"[^\w\n]*(?:\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+[^\w\n]*)?\w",
                     verdicts,
-                ):
+                )
+                if verdicts and len(found) < rules.count(rule):
                     p.report.error(
                         name,
-                        f"no verdict on the exception for {row['rule']} "
-                        f"('- {row['rule']}: Keep, Change or Remove. <evidence>')",
+                        f"no verdict on the exception for {rule} "
+                        f"('- {rule}: Keep, Change or Remove. <evidence>', one for each row)",
                         "4.3.4",
                     )
         for row in exception_rows(p):

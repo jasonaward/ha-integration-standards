@@ -721,6 +721,8 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Remove. REVIEW.md exists now.", True),
         ("- **6.7.2**: Keep: no second reviewer yet.", True),
         ("- 6.7.2: Keep.\n  No second reviewer yet.", True),
+        ("* 6.7.2: Keep. No second reviewer yet.", True),
+        ("+ 6.7.2: Keep. No second reviewer yet.", True),
         ("- 6.7.2: Keep.", False),
         ("- 6.7.2: Keep.\n\nNo second reviewer yet.", False),
         ("- 6.7.2: Keep.\n - 6.6.1: Remove. Evidence for another rule.", False),
@@ -740,6 +742,18 @@ def test_a_verdict_is_a_word_and_evidence(project, line, accepted):
     (audits / "0.1.0b1.md").write_text(f"# Audit\n\n## Exceptions\n\n{line}\n")
     errors = check_standard.run(project, release=True).errors
     assert any("exception for 6.7.2" in e for e in errors) is not accepted, errors
+
+
+def test_each_row_needs_its_own_verdict(project):
+    row = "| 6.7.2 | Temporary | {} | 2099-01-01 | Jason Ward |"
+    _exceptions(project, row.format("Waiting."), row.format("Another reason."))
+    audits = project / "docs/audits"
+    audits.mkdir(parents=True, exist_ok=True)
+    verdict = "- 6.7.2: Keep. Evidence.\n"
+    for count, accepted in ((1, False), (2, True)):
+        (audits / "0.1.0b1.md").write_text(f"# Audit\n\n## Exceptions\n\n{verdict * count}")
+        errors = check_standard.run(project, release=True).errors
+        assert any("exception for 6.7.2" in e for e in errors) is not accepted, errors
 
 
 def test_malformed_exceptions_fail(project):
@@ -1013,7 +1027,9 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
-@pytest.mark.parametrize("heading", ["**2027 migration**", "2027 migration", "2026-12-28"])
+@pytest.mark.parametrize(
+    "heading", ["**2027 migration**", "2027 migration", "2026-12-28", "**2027.01 migration**"]
+)
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
     _edit(project, "CHANGELOG.md", "## 0.1.0b1 (", f"## {heading}\n\n- Notes.\n\n## 0.1.0b1 (")
