@@ -395,6 +395,7 @@ class Markdown:
                 return
         del self.items[depth:]
         self.paragraph, self.quoted, self.table = [], False, False
+        self.visible.append("")  # code can't extend from one block into the next
         while not RULER.match(content) and (marker := MARKER.match(content)):
             rest = content[marker.end() :]
             spaces = len(rest) - len(rest.lstrip())

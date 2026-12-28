@@ -1118,6 +1118,10 @@ def test_which_lines_name_the_minimum(line, named):
         ("```sh``` is needed.\n\n![Version](https://img.shields.io/x.svg)", True),
         ("A `<!--` marker.\n\n![Version](https://img.shields.io/x.svg)", True),
         ("Text `not code\n\n![Version](https://img.shields.io/x.svg)\n\nText `end", True),
+        ("- Text `not code\n- ![Version](https://img.shields.io/x.svg)\n- Text `end", True),
+        ("## Text `not code\n![Version](https://img.shields.io/x.svg)\n## Text `end", True),
+        ("Text `not code\n***\n![Version](https://img.shields.io/x.svg)\n***\nText `end", True),
+        ("Text `code\n![Version](https://img.shields.io/x.svg)\nstill code`", False),
         ("""<img alt="`" src="https://img.shields.io/x.svg" title="`">""", True),
     ],
 )
