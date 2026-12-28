@@ -722,6 +722,7 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- **6.7.2**: Keep: no second reviewer yet.", True),
         ("- 6.7.2: Keep.\n  No second reviewer yet.", True),
         ("* 6.7.2: Keep. No second reviewer yet.", True),
+        ("-  6.7.2:  Keep.  No second reviewer yet.", True),
         ("+ 6.7.2: Keep. No second reviewer yet.", True),
         ("- 6.7.2: Keep.", False),
         ("- 6.7.2: Keep.\n\nNo second reviewer yet.", False),
@@ -1028,7 +1029,14 @@ def test_which_lines_name_the_minimum(line, named):
 
 
 @pytest.mark.parametrize(
-    "heading", ["**2027 migration**", "2027 migration", "2026-12-28", "**2027.01 migration**"]
+    "heading",
+    [
+        "**2027 migration**",
+        "2027 migration",
+        "2026-12-28",
+        "**2027.01 migration**",
+        "**2027.01.15**",
+    ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")

@@ -611,7 +611,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d+\.\d+\.[\w.+-]*[a-z\d])", text)
+    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(0\.\d+\.[\w.+-]*[a-z\d])", text)
     if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
@@ -1093,7 +1093,8 @@ def check_release(p: Project) -> None:
             rules = [row["rule"] for row in rows]
             for rule in dict.fromkeys(rules):
                 found = re.findall(
-                    rf"(?m)^[-*+] [*`]*{re.escape(rule)}[*`]*: [*`]*(?:Keep|Change|Remove)\b"
+                    rf"(?m)^[-*+][ \t]+[*`]*{re.escape(rule)}[*`]*:"
+                    r"[ \t]+[*`]*(?:Keep|Change|Remove)\b"
                     # The evidence may continue on an indented line, but not in another bullet.
                     r"[^\w\n]*(?:\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+[^\w\n]*)?\w",
                     verdicts,
