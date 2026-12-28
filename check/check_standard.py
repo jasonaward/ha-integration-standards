@@ -611,7 +611,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d(?:[\w.+-]*[a-z\d])?)", text)
+    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(\d+\.[\w.+-]*[a-z\d])", text)
     if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
@@ -1093,7 +1093,7 @@ def check_release(p: Project) -> None:
             for row in rows:
                 if verdicts and not re.search(
                     rf"(?m)^- [*`]*{re.escape(row['rule'])}[*`]*: [*`]*(Keep|Change|Remove)\b"
-                    r"[^\w\n]+\w",
+                    r"[^\w\n]*(?:\n[ \t]+[^\w\n]*)?\w",
                     verdicts,
                 ):
                     p.report.error(
