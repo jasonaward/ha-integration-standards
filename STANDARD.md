@@ -927,8 +927,10 @@ maintainer does these, and the audit asks the maintainer to confirm each:
    on, Dependabot alerts and version updates on, CodeQL on, secret scanning and push
    protection on (6.2.1, 6.2.3).
 2. Protection: `main` protected with the required checks, a code owner's approval that a
-   new commit cancels, signed commits and conversation resolution; `v*` tags protected; releases immutable; the `release`
-   environment requiring the maintainer's approval (6.2.3, 6.7).
+   new commit cancels, signed commits and conversation resolution; `v*` tags protected;
+   releases immutable; the `release` environment requiring the maintainer's approval
+   (6.2.3, 6.7). GitHub lets nobody approve their own pull request, so the maintainer's
+   own changes come from another account, which can write but not administer.
    Account security (6.2.7) and the AI reviewer apps (6.7) are set up by the maintainer
    too.
 3. Environments: `release` limited to the default branch; for a library, `pypi`, and a

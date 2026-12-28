@@ -423,6 +423,8 @@ def check_basics(p: Project) -> None:
                 f"should make @{OWNER} the only owner of every file ('* @{OWNER}')",
                 "7.1",
             )
+        if len(owners.encode()) >= 3_000_000:
+            r.error(".github/CODEOWNERS", "GitHub ignores this file from 3 MB", "7.1")
     version_file = p.read(".standard-version")
     if version_file is not None:
         wanted = version_file.strip()
