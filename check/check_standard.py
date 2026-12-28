@@ -1093,7 +1093,8 @@ def check_release(p: Project) -> None:
             for row in rows:
                 if verdicts and not re.search(
                     rf"(?m)^- [*`]*{re.escape(row['rule'])}[*`]*: [*`]*(Keep|Change|Remove)\b"
-                    r"[^\w\n]*(?:\n[ \t]+[^\w\n]*)?\w",
+                    # The evidence may continue on an indented line, but not in another bullet.
+                    r"[^\w\n]*(?:\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+[^\w\n]*)?\w",
                     verdicts,
                 ):
                     p.report.error(
