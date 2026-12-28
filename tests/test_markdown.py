@@ -11,7 +11,7 @@ import pytest
 from cmarkgfm.cmark import Options
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "check"))
-import check_standard  # noqa: E402
+import check_standard
 
 LINES = [
     "",
