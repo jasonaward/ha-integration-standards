@@ -277,13 +277,16 @@ class Block:
 class Markdown:
     """Headings, list items and visible text as GitHub shows them.
 
-    Comments and code blocks aren't text. tests/test_markdown.py compares this with
+    Comments and code blocks aren't text. Headings and lists written in HTML are only
+    text: the standard's formats are Markdown. tests/test_markdown.py compares this with
     GitHub's own parser.
     """
 
     def __init__(self, text: str) -> None:
         self.blocks: list[Block] = []
         self.visible: list[str] = []  # every line that isn't in a comment or code block
+        # Each '## ' line that isn't a heading, and how many level-2 headings precede it.
+        self.hidden: list[tuple[str, int]] = []
         self.items: list[Block] = []  # the open list items, outermost first
         self.paragraph: list[str] = []  # the open paragraph
         self.quoted = False  # whether that paragraph is in a quote
@@ -318,10 +321,6 @@ class Markdown:
             shown = unescape(re.sub(r"</?[a-zA-Z][^>]*(?:>|\Z)", "", html))
             # Escaped, because Markdown's formatting isn't read inside HTML.
             self.items[-1].lines.append(re.sub(r"([^\w\s])", r"\\\1", shown))
-        for heading in re.finditer(
-            r"<h([1-6])\b[^>]*>(.*?)(?=</h[1-6]|\Z)", html, re.DOTALL | re.IGNORECASE
-        ):
-            self._heading(int(heading[1]), [heading[2]])
 
     def _in_open_block(self, line: str, content: str, indent: int) -> bool:
         """Handle a line of an open code or HTML block."""
@@ -352,8 +351,11 @@ class Markdown:
         content = line.strip()
         indent = len(line) - len(line.lstrip())
         if self._in_open_block(line, content, indent):
+            if line.startswith("## "):
+                self.hidden.append((line, sum(block.level == 2 for block in self.blocks)))
             return
         if not content:
+            self.visible.append("")
             self.paragraph = []
             self.table = False
             if self.empty and indent < self.items[-1].offset:
@@ -476,14 +478,14 @@ def _inline(text: str) -> str:
     text = INLINE.sub(lambda m: (m[1] or m[3] or m[4] or "").translate(LITERAL), text)
     text = re.sub(r"!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", text)
     # An underscore inside a word isn't formatting.
-    text = re.sub(r"[*`~]|(?<![^\W_])_+|_+(?![^\W_])", "", unescape(text))
+    text = unescape(re.sub(r"[*`~]|(?<![^\W_])_+|_+(?![^\W_])", "", text))
     text = text.translate({private: literal for literal, private in LITERAL.items()})
     return " ".join(text.split())
 
 
 def _heading_versions(text: str) -> list[tuple[str, bool]]:
     """The version number that starts each second-level heading, however it's formatted,
-    and whether the heading is an entry's: only a date or a link follows the number.
+    and whether the heading is an entry's: only a date can follow the number.
 
     A published project adopting in place can have versions outside 4.1's format, and
     those can't be reused either.
@@ -499,8 +501,13 @@ def _heading_versions(text: str) -> list[tuple[str, bool]]:
                 re.IGNORECASE,
             )
             if version:
-                rest = block.text[version.end() :].lstrip("]). :,-\u2013\u2014")
-                found.append((version[1].rstrip(".+-"), not rest or not rest[0].isalpha()))
+                number = version[1].rstrip(".+-")
+                # A date can look like a version: 2027.1.15.
+                entry = int(number.split(".")[0]) < 1900 and re.fullmatch(
+                    r"[\]): ,\u2013\u2014-]*[(\[]?[\d./-]*(?:, ?beta)?[)\]]?",
+                    block.text[version.end() :],
+                )
+                found.append((number, bool(entry)))
     return found
 
 
@@ -535,7 +542,9 @@ def _verdicts(text: str) -> list[str] | None:
 def _image_targets(text: str) -> list[str]:
     """The address of every image, outside comments and code."""
     text = "\n".join(Markdown(text).visible)
-    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?--!?>", "", text, flags=re.DOTALL)
+    # Code within one paragraph, and comments; a tag's attributes can have backticks too.
+    hidden = r"(?<!`)(?P<ticks>`+)(?!`)(?:(?!\n\n).)+?(?<!`)(?P=ticks)(?!`)|<!--.*?--!?>"
+    text = re.sub(rf"(?P<tag>{TAG})|{hidden}", lambda m: m["tag"] or "", text, flags=re.DOTALL)
     address = r"\s*(?:<([^>\n]*)>|([^\s)]+))"
     alt = r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
     found = [m[2] or m[3] or "" for m in re.finditer(rf"{alt}\({address}", text)]
@@ -954,13 +963,6 @@ def check_changelog(p: Project) -> None:
     entries = [version for version, is_entry in every if is_entry]
     if len({version for version, _ in every}) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
-    elif len(re.findall(rf"(?m)^## {re.escape(p.version or '-')} \(", text)) > 1:
-        p.report.error(
-            "CHANGELOG.md",
-            f"a comment or code block repeats the {p.version} heading, and the release would "
-            "take its notes from the first one",
-            "4.1",
-        )
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
     for heading, body in re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
@@ -974,10 +976,32 @@ def check_changelog(p: Project) -> None:
                 f"**Action needed:** should be the first bullet in '## {heading}'",
                 "4.2",
             )
+    _check_release_notes(p, text)
     if p.version and not entries:
         p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
     elif p.version and entries[0] != p.version:
         p.report.error("CHANGELOG.md", f"the newest entry should be {p.version}", "4.1")
+
+
+def _check_release_notes(p: Project, text: str) -> None:
+    """4.1: the notes the release workflow takes should be the entry readers see.
+
+    It takes the lines from '## <version> (' to the next '## ', without reading Markdown.
+    """
+    page = Markdown(text)
+    headings = [block.text for block in page.blocks if block.level == 2]
+    current = next(
+        (i for i, h in enumerate(headings) if (p.version or "-") in re.split(r"[^\w.+-]+", h)),
+        len(headings),
+    )
+    for line, before in page.hidden:
+        if before <= current + 1 or line.startswith(f"## {p.version} ("):
+            p.report.error(
+                "CHANGELOG.md",
+                f"a comment, code or HTML hides a '## ' line that the release's notes would "
+                f"start or end at: {line}",
+                "4.1",
+            )
 
 
 def check_quality_scale(p: Project) -> None:

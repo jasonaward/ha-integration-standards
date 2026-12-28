@@ -769,6 +769,8 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Kee_p. No second reviewer yet.", False),
         ("- 6.7.2: Kee\\*p. No second reviewer yet.", False),
         ("- 6.7.2: __Keep__. No second reviewer yet.", True),
+        ("- 6.7.2: Kee&#42;p. No second reviewer yet.", False),
+        ("<ul>\n<li>6.7.2: Keep. HTML isn't a Markdown bullet.</li>\n</ul>", False),
         ("- 6.7.2: _Keep_.", False),
         ("- 6.7.2: _Keep_. No second reviewer yet.", True),
         ("- 6.7.21: Keep. Another rule.", False),
@@ -1115,6 +1117,8 @@ def test_which_lines_name_the_minimum(line, named):
         ("<!-- ![Version](https://img.shields.io/x.svg) -->", False),
         ("```sh``` is needed.\n\n![Version](https://img.shields.io/x.svg)", True),
         ("A `<!--` marker.\n\n![Version](https://img.shields.io/x.svg)", True),
+        ("Text `not code\n\n![Version](https://img.shields.io/x.svg)\n\nText `end", True),
+        ("""<img alt="`" src="https://img.shields.io/x.svg" title="`">""", True),
     ],
 )
 def test_badges_are_found_in_every_form(project, image, warned):
@@ -1146,6 +1150,34 @@ def test_a_hidden_copy_of_the_entry_cant_become_the_release_notes(project, hidde
     )
     errors = _errors(project)
     assert any("0.1.0b1" in e and "(4.1)" in e for e in errors), errors
+
+
+def test_the_visible_entry_has_to_be_the_one_the_release_uses(project):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text()
+    copy = "<!--\n## 0.1.0b1 (2026-01-01, beta)\n\n- Old notes.\n-->\n\n"
+    text = text.replace("## 0.1.0b1 (", copy + "## [0.1.0b1] (", 1)
+    (project / "CHANGELOG.md").write_text(text)
+    errors = _errors(project)
+    assert any("hides a '## ' line" in e and "(4.1)" in e for e in errors), errors
+
+
+@pytest.mark.parametrize("hidden", ["<!--\n{}\n-->", "```\n{}\n```", "<details>\n{}\n</details>"])
+def test_a_hidden_heading_cant_cut_the_release_notes_short(project, hidden):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text().rstrip("\n")
+    older = hidden.format("## 0.0.9 (2025-01-01)")
+    (project / "CHANGELOG.md").write_text(f"{text}\n\n{older}\n\n- More notes.\n")
+    errors = _errors(project)
+    assert any("hides a '## ' line" in e and "(4.1)" in e for e in errors), errors
+
+
+def test_a_hidden_heading_in_an_older_entry_is_fine(project):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text().rstrip("\n")
+    older = "## 0.0.9 (2025-01-01)\n\n- Notes.\n\n## 0.0.8 (2025-01-01)\n\n```\n## 0.0.7\n```\n"
+    (project / "CHANGELOG.md").write_text(f"{text}\n\n{older}")
+    assert not any("(4.1)" in e for e in _errors(project))
 
 
 @pytest.mark.parametrize(
@@ -1186,6 +1218,8 @@ def test_an_example_in_a_code_block_isnt_a_release(project, fence):
         "**0.9.migration**",
         "**0.09.0 migration**",
         "**2027.1.15 migration**",
+        "**2027.11.15**",
+        "**1.2.0 (migration guide)**",
         "0.9",
     ],
 )
@@ -1223,8 +1257,6 @@ def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
     "line",
     [
         '## <a name="x"></a>0.9.0',
-        "<h2>0.9.0</h2>",
-        '<h2 id="x">v0.9.0</h2>',
         "0.9.0\n-----",
         "## Version 0.9.0",
         "## [0.9.0](https://example.com) (2026-01-01)",
