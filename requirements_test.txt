@@ -1,3 +1,4 @@
+cmarkgfm==2025.10.22
 copier==9.19.1
 pytest==9.2.0
 ruff==0.17.6

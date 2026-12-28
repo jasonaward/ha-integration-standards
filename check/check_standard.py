@@ -21,6 +21,7 @@ import subprocess
 import sys
 from dataclasses import dataclass, field
 from datetime import date
+from html import unescape
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -231,18 +232,154 @@ class Project:
 # ---------------------------------------------------------------------- helpers
 
 
-def _heading_versions(text: str) -> list[str]:
-    """Every version (4.1) that starts a second-level or HTML heading, however it's formatted."""
-    # An example in a fenced code block isn't a heading.
-    text = re.sub(r"(?ms)^[ \t]*(`{3,}|~{3,}).*?(?:^[ \t]*\1[`~]*[ \t]*$|\Z)", "", text)
-    found = []
+FENCE = re.compile(r"(`{3,})[^`]*$|(~{3,})")
+MARKER = re.compile(r"(?:[-*+]|(\d{1,9})[.)])(?=\s|$)")
+RULER = re.compile(r"(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$")
+
+
+@dataclass
+class Block:
+    """A top-level heading, or a list item with the text that belongs to it."""
+
+    level: int  # a heading's level, or 0 for a list item
+    lines: list[str]
+    parent: Block | None = None
+    offset: int = 0
+
+    @property
+    def text(self) -> str:
+        return _inline("\n".join(self.lines))
+
+
+def _without_comments(text: str) -> str:
+    """Text without HTML comments; one that isn't closed hides the rest."""
+    first, *others = text.split("<!--")
+    return first + "".join(part.partition("-->")[2] for part in others)
+
+
+def _atx(content: str) -> tuple[int, str] | None:
+    """A '#' heading's level and text."""
+    level = len(content) - len(content.lstrip("#"))
+    if not 1 <= level <= 6 or content[level : level + 1] not in ("", " "):
+        return None
+    text = content[level:]
+    bare = text.rstrip("#")
+    return level, (bare if not bare or bare.endswith(" ") else text).strip()
+
+
+def _blocks(text: str) -> list[Block]:
+    """Headings and list items as Markdown shows them, without comments and code blocks.
+
+    tests/test_markdown.py compares this with a complete Markdown parser.
+    """
+    text = _without_comments(text.expandtabs(4))
+    blocks: list[Block] = []
+    items: list[Block] = []  # the open list items, outermost first
+    paragraph: list[str] = []  # the open paragraph
+    fence, fence_items = "", 0
+    empty = False  # whether the last line was a bullet without text
     for line in text.splitlines():
-        heading = re.match(r" {0,3}(?:##[ \t]+|<h[1-6]\b[^>]*>)(.*)", line, re.IGNORECASE)
-        if heading:
-            plain = re.sub(r"<[^>]*>", "", heading[1]).lstrip("[(*_` \t")
+        content = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if fence:
+            if content and fence_items and indent < items[fence_items - 1].offset:
+                fence = ""  # the list item, and so its code block, has ended
+            else:
+                base = items[fence_items - 1].offset if fence_items else 0
+                if indent - base < 4 and re.fullmatch(rf"{fence[0]}{{{len(fence)},}}", content):
+                    fence = ""
+                continue
+        if not content:
+            paragraph = []
+            if empty and indent < items[-1].offset:
+                items.pop()  # an empty bullet ends at a blank line
+            empty = False
+            continue
+        empty = False
+        depth = sum(indent >= item.offset for item in items)
+        inner = indent - (items[depth - 1].offset if depth else 0)
+        ruler = RULER.match(content)
+        marker = None if ruler else MARKER.match(content)
+        if marker and paragraph and depth == len(items):
+            # Only a bullet or a 1 with text can interrupt a paragraph.
+            if marker[1] not in (None, "1") or marker.end() == len(content):
+                marker = None
+        opening = FENCE.match(content)
+        atx = _atx(content)
+        if inner >= 4:
+            ruler = marker = opening = atx = None
+            if not paragraph:
+                del items[depth:]
+                continue  # an indented code block
+        if paragraph and not (ruler or marker or opening or atx):
+            if depth == len(items) and inner < 4 and re.fullmatch(r"=+|-+", content):
+                if not items:
+                    blocks.append(Block(1 if content[0] == "=" else 2, paragraph[:]))
+                paragraph = []
+                continue
+            paragraph.append(content)
+            if items:
+                items[-1].lines.append(content)
+            continue
+        if ruler and paragraph and depth == len(items) and set(content) == {"-"}:
+            if not items:
+                blocks.append(Block(2, paragraph[:]))
+            paragraph = []
+            continue
+        del items[depth:]
+        paragraph = []
+        while marker and not ruler:
+            rest = content[marker.end() :]
+            spaces = len(rest) - len(rest.lstrip())
+            code = spaces > 4
+            width = marker.end() + (1 if code or not rest.strip() else spaces)
+            item = Block(0, [], items[-1] if items else None, indent + width)
+            blocks.append(item)
+            items.append(item)
+            empty = not rest.strip()
+            indent += width
+            content = "" if code else rest.strip()
+            ruler = RULER.match(content)
+            marker = None if ruler else MARKER.match(content)
+            opening = FENCE.match(content)
+            atx = _atx(content)
+        if not content or ruler:
+            continue
+        if opening:
+            fence, fence_items = opening[1] or opening[2], len(items)
+        elif atx:
+            if items:
+                items[-1].lines.append(atx[1])
+            else:
+                blocks.append(Block(atx[0], [atx[1]]))
+        else:
+            html = re.match(r"<h([1-6])\b[^>]*>(.*)", content, re.IGNORECASE)
+            if html and not items:
+                blocks.append(Block(int(html[1]), [html[2]]))
+            paragraph = [content]
+            if items:
+                items[-1].lines.append(content)
+    return blocks
+
+
+def _inline(text: str) -> str:
+    """Markdown text without its formatting."""
+    text = re.sub(r"</?[a-zA-Z][^>]*>", "", text)
+    text = re.sub(r"!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", text)
+    text = re.sub(r"\\(?=[^\w\s])", "", text)
+    text = re.sub(r"[*_`~]", "", unescape(text))
+    return " ".join(text.split())
+
+
+def _heading_versions(text: str) -> list[str]:
+    """The version (4.1) that starts each second-level heading, however it's formatted."""
+    found = []
+    for block in _blocks(text):
+        if block.level == 2:
             version = re.match(
-                r"v?(0\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:b[1-9]\d*)?)(?![a-z\d]|[-+.][a-z\d])",
-                plain,
+                r"[\[(]*(?:(?:version|release) )?v?"
+                r"(0\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:b[1-9]\d*)?)(?![a-z\d]|[-+.][a-z\d])",
+                block.text,
                 re.IGNORECASE,
             )
             if version:
@@ -250,11 +387,54 @@ def _heading_versions(text: str) -> list[str]:
     return found
 
 
-def _other_badge(target: str) -> bool:
+def _verdicts(text: str) -> list[str] | None:
+    """The rule of each verdict with evidence under '## Exceptions'; None without the section."""
+    found, inside, seen = [], False, False
+    items = []
+    for block in _blocks(text):
+        if block.level:
+            if block.level <= 2:
+                inside = block.level == 2 and block.text == "Exceptions"
+                seen = seen or inside
+        elif inside:
+            items.append(block)
+    verdict = re.compile(r"(?:\[[ xX]\] )?(\d+(?:\.\d+)+) ?: ?(?:Keep|Change|Remove)\b(.*)")
+    for item in items:
+        match = verdict.match(item.text)
+        if match:
+            # Evidence can be in bullets below the verdict, but not in another rule's.
+            below = [i.text for i in items if i.parent is item]
+            evidence = [match[2], *(b for b in below if not re.match(r"\d+(?:\.\d+)+ ?:", b))]
+            if any(re.search(r"\w", e) for e in evidence):
+                found.append(match[1])
+    return found if seen else None
+
+
+def _image_targets(text: str) -> list[str]:
+    """The address of every image, outside comments and code blocks."""
+    text = _without_comments(text)
+    text = re.sub(r"(?ms)^[ \t>]*(`{3,}|~{3,}).*?(?:^[ \t>]*\1[`~]*[ \t]*$|\Z)", "", text)
+    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", "", text)
+    address = r"\s*(?:<([^>\n]*)>|([^\s)]+))"
+    alt = r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
+    found = [m[2] or m[3] or "" for m in re.finditer(rf"{alt}\({address}", text)]
+    named = {
+        " ".join(m[1].lower().split()): m[2] or m[3]
+        for m in re.finditer(rf"(?m)^ {{0,3}}\[([^\]]+)\]:{address}", text)
+    }
+    for match in re.finditer(rf"{alt}(?:\[([^\]]*)\])?(?!\()", text):
+        found.append(named.get(" ".join((match[2] or match[1]).lower().split())) or "")
+    found += [
+        m[1] or m[2] or m[3]
+        for m in re.finditer(
+            r"""<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", text, re.IGNORECASE
+        )
+    ]
+    return [unescape(url).strip() for url in found if url]
+
+
+def _other_badge(url: str) -> bool:
     """True for a badge that isn't an install button or Scorecard's, judged by its host."""
-    # An image's target can be in angle brackets, and a title can follow it.
-    target = target.strip()
-    url = target[1:].split(">")[0] if target.startswith("<") else target.split(" ")[0]
     try:
         parts = urlsplit(url)
         host, path = parts.hostname or "", parts.path
@@ -264,7 +444,7 @@ def _other_badge(target: str) -> bool:
         host == "my.home-assistant.io" and path.startswith("/badges/")
     ):
         return False
-    return "badge" in url or host == "shields.io" or host.endswith(".shields.io")
+    return "badge" in url.lower() or host == "shields.io" or host.endswith(".shields.io")
 
 
 def _norm(text: str) -> str:
@@ -869,8 +1049,7 @@ def check_readme(p: Project) -> None:
     ):
         r.error(where, "'## Development' should start with the how-it's-made statement", "5.6")
 
-    badges = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
-    others = [b for b in badges if _other_badge(b)]
+    others = [url for url in _image_targets(text) if _other_badge(url)]
     if others:
         r.warn(where, f"badges other than the install buttons and Scorecard: {len(others)}", "5.7")
     if re.search(r"\bTODO\b", text):
@@ -1117,21 +1296,12 @@ def check_release(p: Project) -> None:
             p.report.error(name, f"no verdict for section(s) {', '.join(sections)}", "4.3.4")
         rows = exception_rows(p)
         if rows:
-            part = re.split(r"^## Exceptions\s*$", text, maxsplit=1, flags=re.MULTILINE)
-            verdicts = part[1].split("\n## ", 1)[0] if len(part) == 2 else ""
-            if not verdicts:
+            verdicts = _verdicts(text)
+            if verdicts is None:
                 p.report.error(name, "no '## Exceptions' section with a verdict on each", "4.3.4")
             rules = [row["rule"] for row in rows]
             for rule in dict.fromkeys(rules):
-                found = re.findall(
-                    rf"(?m)^ {{0,3}}[-*+][ \t]+[*_`]*{re.escape(rule)}[*_`]*:"
-                    r"[ \t]+[*_`]*(?:Keep|Change|Remove)(?![a-zA-Z\d])(?:[^\w\n]|_)*"
-                    # The evidence may follow on an indented line, but not in another bullet.
-                    r"(?:(?:\n[ \t]*)*\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+(?:[^\w\n]|_)*)?"
-                    r"[^\W_]",
-                    verdicts,
-                )
-                if verdicts and len(found) < rules.count(rule):
+                if verdicts is not None and verdicts.count(rule) < rules.count(rule):
                     p.report.error(
                         name,
                         f"no verdict on the exception for {rule} "

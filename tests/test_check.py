@@ -725,6 +725,24 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("-  6.7.2:  Keep.  No second reviewer yet.", True),
         ("  - 6.7.2: Keep. No second reviewer yet.", True),
         ("- _6.7.2_: Keep. No second reviewer yet.", True),
+        ("- **6.7.2:** Keep. No second reviewer yet.", True),
+        ("- **6.7.2: Keep.** No second reviewer yet.", True),
+        ("- [6.7.2](../STANDARD.md): Keep. No second reviewer yet.", True),
+        ("- [x] 6.7.2: Keep. No second reviewer yet.", True),
+        ("1. 6.7.2: Keep. No second reviewer yet.", True),
+        ("- 6.7.2: Keep (no second reviewer yet)", True),
+        ("- 6.7.2:\n  Keep. No second reviewer yet.", True),
+        ("- 6.7.2: Keep.\nNo second reviewer yet.", True),
+        ("- 6.7.2: Keep.\n  - No second reviewer yet.", True),
+        ("- Reviewed:\n  - 6.7.2: Keep. No second reviewer yet.", True),
+        ("### Kept\n\n- 6.7.2: Keep. No second reviewer yet.", True),
+        ("- 6.7.2: Keep. No second reviewer yet.\r", True),
+        ("- 6.7.2: Keep. <!-- evidence? -->", False),
+        ("<!-- - 6.7.2: Keep. No second reviewer yet. -->", False),
+        ("```\n- 6.7.2: Keep. No second reviewer yet.\n```", False),
+        ("- 6.7.2: Keep.\n  - **6.6.1**: Keep. Evidence for another rule.", False),
+        ("## Notes\n\n- 6.7.2: Keep. In another section.", False),
+        ("- 6.7.2 Keep. No colon.", False),
         ("- 6.7.2: Keep.\n\n  No second reviewer yet.", True),
         ("- 6.7.2: Keep.\n\n  - 6.6.1: Keep. Evidence for another rule.", False),
         ("    - 6.7.2: Keep. A code block, not a bullet.", False),
@@ -770,6 +788,9 @@ def test_each_row_needs_its_own_verdict(project):
         ("https://img.shields.io/github/v/release/acme/heater", True),
         ("https://shields.io/x.svg", True),
         ("<docs/images/build badge.svg>", True),
+        ("//img.shields.io/x.svg", True),
+        ("https://IMG.SHIELDS.IO/x.svg", True),
+        ("https://example.com/Badge.svg", True),
         ("<https://img.shields.io/github/v/release/acme/heater>", True),
         ('https://img.shields.io/x.svg "Version"', True),
         ("https://example.com/badge.svg", True),
@@ -1061,6 +1082,28 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
+@pytest.mark.parametrize(
+    ("image", "warned"),
+    [
+        ("[![Version](https://img.shields.io/x.svg)](https://example.com)", True),
+        ("![A [bracket] here](https://img.shields.io/x.svg)", True),
+        ("![Version][v]\n\n[v]: https://img.shields.io/x.svg", True),
+        ("![Version]\n\n[version]: <https://img.shields.io/x.svg>", True),
+        ('<img alt="Version" src="https://img.shields.io/x.svg">', True),
+        ("<a href='x'><img src='https://img.shields.io/x.svg'></a>", True),
+        ("[Not an image](https://img.shields.io/x.svg)", False),
+        ("`![Version](https://img.shields.io/x.svg)`", False),
+        ("```\n![Version](https://img.shields.io/x.svg)\n```", False),
+        ("<!-- ![Version](https://img.shields.io/x.svg) -->", False),
+    ],
+)
+def test_badges_are_found_in_every_form(project, image, warned):
+    readme = project / "README.md"
+    readme.write_text(readme.read_text() + f"\n{image}\n")
+    warnings = check_standard.run(project).warnings
+    assert any("badges other than" in w for w in warnings) is warned, warnings
+
+
 @pytest.mark.parametrize("fence", ["```", "~~~~"])
 def test_an_example_in_a_code_block_isnt_a_release(project, fence):
     text = (project / "CHANGELOG.md").read_text()
@@ -1080,6 +1123,9 @@ def test_an_example_in_a_code_block_isnt_a_release(project, fence):
         "**2027.01.15**",
         "**0.9.migration**",
         "**0.09.0 migration**",
+        "0.9",
+        "0.9.0.1",
+        "10.9.0",
     ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
@@ -1113,7 +1159,19 @@ def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
 
 
 @pytest.mark.parametrize(
-    "line", ['## <a name="x"></a>0.9.0', "<h2>0.9.0</h2>", '<h2 id="x">v0.9.0</h2>']
+    "line",
+    [
+        '## <a name="x"></a>0.9.0',
+        "<h2>0.9.0</h2>",
+        '<h2 id="x">v0.9.0</h2>',
+        "0.9.0\n-----",
+        "## Version 0.9.0",
+        "## [0.9.0](https://example.com) (2026-01-01)",
+        "## 0.9.0 ##",
+        "##\t0.9.0",
+        "## 0\\.9.0",
+        "## 0.9.0\r",
+    ],
 )
 def test_a_4_2_exception_doesnt_hide_a_version_reused_in_html(project, line):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
