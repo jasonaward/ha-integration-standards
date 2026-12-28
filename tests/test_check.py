@@ -1123,6 +1123,9 @@ def test_which_lines_name_the_minimum(line, named):
         ("`![Version](https://img.shields.io/x.svg)`", False),
         ("```\n![Version](https://img.shields.io/x.svg)\n```", False),
         ("<!-- ![Version](https://img.shields.io/x.svg) -->", False),
+        ('> ```html\n> <img src="https://img.shields.io/x.svg">\n> ```', False),
+        ("> ```\n> code\n> ```\n> ![Version](https://img.shields.io/x.svg)", True),
+        ("> ```\n> code\n\n![Version](https://img.shields.io/x.svg)", True),
         ("```sh``` is needed.\n\n![Version](https://img.shields.io/x.svg)", True),
         ("A `<!--` marker.\n\n![Version](https://img.shields.io/x.svg)", True),
         ("Text `not code\n\n![Version](https://img.shields.io/x.svg)\n\nText `end", True),
@@ -1189,7 +1192,7 @@ def test_a_hidden_heading_in_an_older_entry_is_fine(project):
     text = (project / "CHANGELOG.md").read_text().rstrip("\n")
     older = "## 0.0.9 (2025-01-01)\n\n- Notes.\n\n## 0.0.8 (2025-01-01)\n\n```\n## 0.0.7\n```\n"
     (project / "CHANGELOG.md").write_text(f"{text}\n\n{older}")
-    assert not any("(4.1)" in e for e in _errors(project))
+    assert _errors(project) == []
 
 
 @pytest.mark.parametrize(
@@ -1242,6 +1245,7 @@ def test_the_current_entry_counts_whatever_follows_its_number(project, heading):
         (f"{ENTRY}\n\n## Added\n\n- **A**: new.", "'## Added' would end"),
         (f"{ENTRY}\n\n- **A**: new.\n\n## Fixed\n\n- **B**: fixed.", "'## Fixed' would end"),
         (f"{ENTRY}\n\n- A.\n\n### 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n### 0.0.9b1 (2026-01-01, beta)\n\n- B.", "would include '0.0.9b1"),
         (f"{ENTRY}\n\n- A.\n\n0.0.9 (2026-01-01)\n---\n\n- B.", "would include '0.0.9"),
         (f"{ENTRY}\n\n- A.\n\n# 0.0.9\n\n- B.", "would include '0.0.9"),
         (f"{ENTRY}\n\n- A.\n\n ## 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
@@ -1270,6 +1274,7 @@ def test_the_release_notes_are_the_entry(project, text, problem):
         f"<!--\n## [version] - date\n-->\n\n{ENTRY}\n\n- A.",
         f"{ENTRY}\n\n- A.\n\n### Highlights\n\n- B.\n\n### 0.1.0b1 in detail\n\n- C.",
         f"{ENTRY}\n\n- A.\n\n## Older releases\n\n- B.",
+        f"## **0.1.0b1 migration guide**\n\n- A.\n\n{ENTRY}\n\n- B.",
         f"{ENTRY}\r\n\r\n- A.\r\n\r\n## 0.0.9 (2026-01-01)\r\n\r\n- B.\r",
     ],
 )

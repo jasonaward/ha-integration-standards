@@ -237,6 +237,7 @@ class Project:
 # ---------------------------------------------------------------------- helpers
 
 
+QUOTE = re.compile(r"^(?:>[ ]?)+")
 FENCE = re.compile(r"(`{3,})[^`]*$|(~{3,})")
 MARKER = re.compile(r"(?:[-*+]|(\d{1,9})[.)])(?=\s|$)")
 RULER = re.compile(r"(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$")
@@ -297,6 +298,7 @@ class Markdown:
         self.table = False
         self.empty = False  # whether the last line was a bullet without text
         self.fence = ""
+        self.quoted_fence = ""  # the fence of a code block in a quote
         self.html: list[str] = []  # the open HTML block
         self.html_end = ""  # what closes it; a blank line if empty
         self.inside = 0  # how many list items the code or HTML block is in
@@ -358,6 +360,13 @@ class Markdown:
         indent = len(line) - len(line.lstrip())
         if self._in_open_block(line, content, indent):
             return
+        if self.quoted_fence:
+            if content.startswith(">"):
+                quote = QUOTE.sub("", content).strip()
+                if re.fullmatch(rf"{self.quoted_fence[0]}{{{len(self.quoted_fence)},}}", quote):
+                    self.quoted_fence = ""
+                return
+            self.quoted_fence = ""  # the code ends with its quote
         if not content:
             self.visible.append("")
             self.paragraph = []
@@ -442,10 +451,13 @@ class Markdown:
         elif fence := FENCE.match(content):
             self.fence, self.inside = fence[1] or fence[2], len(self.items)
         elif content[0] == ">":
-            quote = re.sub(r"^(?:>[ ]?)+", "", content).strip()
+            quote = QUOTE.sub("", content).strip()
+            if fence := FENCE.match(quote):
+                self.quoted_fence = fence[1] or fence[2]
+                return
             heading = _atx(quote)
             self._text(heading[1] if heading else quote)
-            plain = quote and not (RULER.match(quote) or heading or FENCE.match(quote))
+            plain = quote and not (RULER.match(quote) or heading)
             self.paragraph, self.quoted = [quote] if plain else [], True
         elif self._starts_block(content, False):
             raw = RAW_HTML.match(content)
@@ -498,17 +510,20 @@ def _versions(text: str) -> tuple[list[str], list[str]]:
     for block in Markdown(text).blocks:
         if block.level != 2:
             continue
-        number = re.match(r"\[?v?(\d+(?:\.\d+)+[^\s\]]*)", block.lines[0], re.IGNORECASE)
-        if number:
-            plain.append(re.sub(r"\W+$", "", number[1]))
+        plain_number = re.match(r"\[?v?(\d+(?:\.\d+)+[^\s\]]*)", block.lines[0], re.IGNORECASE)
+        if plain_number:
+            plain.append(re.sub(r"\W+$", "", plain_number[1]))
         number = re.match(
             r"[\[(]*(?:(?:version|release) )?v?"
-            r"(\d+(?:\.\d+)+(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)(?![a-z\d]|\.\d)",
+            r"(\d+(?:\.\d+)+(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)"
+            r"(?![a-z\d]|\.\d|\s+[a-z])",  # a title that only mentions a version isn't its entry
             block.text,
             re.IGNORECASE,
         )
         if number:
             every.append(re.sub(r"\W+$", "", number[1]))
+        elif plain_number:
+            every.append(plain[-1])
     return every, plain
 
 
@@ -1037,7 +1052,9 @@ def _check_release_notes(p: Project, text: str) -> None:
     ):
         problem = f"the entry for {p.version} has no notes"
     for line, block in headings.items():
-        other = re.match(r"\[?v?(\d+(?:\.\d+)+\S*)[\]): -]*(?:\(?\d[\d-]*\)?)?$", block.text)
+        other = re.match(
+            r"\[?v?(\d+(?:\.\d+)+\S*)[\]): -]*(?:\(?\d[\d-]*(?:, beta)?\)?)?$", block.text
+        )
         if start < line < end and (
             block.level <= 2 or (other and other[1].rstrip("])") != p.version)
         ):

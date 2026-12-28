@@ -149,7 +149,7 @@ commits use GitHub's noreply address, with no co-author lines; the only public e
 - Changelog: newest first, `## 0.1.0b1 (2026-11-19, beta)`, bullets only, each starting
   with the bold name of the thing it affects; an **Action needed:** bullet comes first
   (it's shown as the update's release notes). Those notes run from `## <version> (` to
-  the next line starting `## `, even in a comment or code block, so below that heading
+  the next other line starting `## `, even in a comment or code block, so below that heading
   only older versions' headings start that way.
 - Releases: started by the maintainer from the Actions tab, on the default branch, one
   at a time, with a version newer than every earlier tag; CI runs every test job, lint,
