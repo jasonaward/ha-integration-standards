@@ -231,8 +231,25 @@ class Project:
 # ---------------------------------------------------------------------- helpers
 
 
-def _other_badge(url: str) -> bool:
+def _heading_versions(text: str) -> list[str]:
+    """Every version (4.1) that starts a second-level or HTML heading, however it's formatted."""
+    found = []
+    for line in text.splitlines():
+        heading = re.match(r" {0,3}(?:##[ \t]+|<h[1-6]\b[^>]*>)(.*)", line, re.IGNORECASE)
+        if heading:
+            plain = re.sub(r"<[^>]*>", "", heading[1]).lstrip("[(*_` \t")
+            version = re.match(
+                r"v?(0\.\d+\.\d+(?:b\d+)?)(?![a-z\d]|[-+.][a-z\d])", plain, re.IGNORECASE
+            )
+            if version:
+                found.append(version[1])
+    return found
+
+
+def _other_badge(target: str) -> bool:
     """True for a badge that isn't an install button or Scorecard's, judged by its host."""
+    # An image's target can be in angle brackets, and a title can follow it.
+    url = target.strip().split(">")[0].lstrip("<").split(" ")[0]
     try:
         parts = urlsplit(url)
         host, path = parts.hostname or "", parts.path
@@ -626,7 +643,7 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?mi)^##[ \t]+[\[(*_`]*v?(0\.\d+\.[\w.+-]*[a-z\d])", text)
+    every = _heading_versions(text)
     if len(set(every)) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
@@ -1102,7 +1119,7 @@ def check_release(p: Project) -> None:
             rules = [row["rule"] for row in rows]
             for rule in dict.fromkeys(rules):
                 found = re.findall(
-                    rf"(?m)^[-*+][ \t]+[*`]*{re.escape(rule)}[*`]*:"
+                    rf"(?m)^ {{0,3}}[-*+][ \t]+[*`]*{re.escape(rule)}[*`]*:"
                     r"[ \t]+[*`]*(?:Keep|Change|Remove)\b"
                     # The evidence may continue on an indented line, but not in another bullet.
                     r"[^\w\n]*(?:\n(?![ \t]*(?:[-*+]|\d+[.)])[ \t])[ \t]+[^\w\n]*)?\w",

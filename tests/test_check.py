@@ -723,6 +723,8 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep.\n  No second reviewer yet.", True),
         ("* 6.7.2: Keep. No second reviewer yet.", True),
         ("-  6.7.2:  Keep.  No second reviewer yet.", True),
+        ("  - 6.7.2: Keep. No second reviewer yet.", True),
+        ("    - 6.7.2: Keep. A code block, not a bullet.", False),
         ("+ 6.7.2: Keep. No second reviewer yet.", True),
         ("- 6.7.2: Keep.", False),
         ("- 6.7.2: Keep.\n\nNo second reviewer yet.", False),
@@ -762,6 +764,8 @@ def test_each_row_needs_its_own_verdict(project):
     [
         ("https://img.shields.io/github/v/release/acme/heater", True),
         ("https://shields.io/x.svg", True),
+        ("<https://img.shields.io/github/v/release/acme/heater>", True),
+        ('https://img.shields.io/x.svg "Version"', True),
         ("https://example.com/badge.svg", True),
         ("https://example.com/badge.svg?from=my.home-assistant.io/badges", True),
         ("https://example.com/badge.svg?from=api.scorecard.dev/", True),
@@ -1059,6 +1063,7 @@ def test_which_lines_name_the_minimum(line, named):
         "2026-12-28",
         "**2027.01 migration**",
         "**2027.01.15**",
+        "**0.9.migration**",
     ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
@@ -1089,6 +1094,16 @@ def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
     errors = _errors(project)
     assert any("a version appears twice" in e for e in errors), errors
     assert any("the newest entry should be" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "line", ['## <a name="x"></a>0.9.0', "<h2>0.9.0</h2>", '<h2 id="x">v0.9.0</h2>']
+)
+def test_a_4_2_exception_doesnt_hide_a_version_reused_in_html(project, line):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    (project / "CHANGELOG.md").write_text(f"# Changelog\n\n## 0.9.0\n\n{line}\n")
+    errors = _errors(project)
+    assert any("a version appears twice" in e for e in errors), errors
 
 
 def test_a_separate_daily_workflow_counts(project):
