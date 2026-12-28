@@ -1010,6 +1010,13 @@ def test_which_lines_name_the_minimum(line, named):
     assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
 
 
+@pytest.mark.parametrize("heading", ["**2027 migration**", "2027 migration", "2026-12-28"])
+def test_a_number_in_a_heading_isnt_a_version(project, heading):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    _edit(project, "CHANGELOG.md", "## 0.1.0b1 (", f"## {heading}\n\n- Notes.\n\n## 0.1.0b1 (")
+    assert _errors(project) == []
+
+
 @pytest.mark.parametrize(
     "again",
     [
