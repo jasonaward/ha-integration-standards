@@ -89,7 +89,8 @@ python path/to/ha-integration-standards/check/check_standard.py path/to/project
 python path/to/ha-integration-standards/check/check_standard.py --release path/to/project
 ```
 
-The check covers the rules a program can test. Whether a rule is really met, such as a
+The check covers the rules a program can test; [`RULES.md`](RULES.md) lists every rule
+and how it's verified. Whether a rule is really met, such as a
 quality-scale claim, is for the audit before each release (section 4.3.4).
 
 ## License

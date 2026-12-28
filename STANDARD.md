@@ -1048,7 +1048,8 @@ work is committed as it goes.
    workflow's safeguards, and, when releasing, the audit report and no `TODO`. Warnings
    flag a few **should** rules, and `TODO`s, which a release can't have. Rules that need
    judgment, such as whether a quality-scale claim is true, are for the audit (4.3.4),
-   not the check.
+   not the check. [`RULES.md`](RULES.md) lists every rule and how it's verified; passing
+   the check never means that every rule is met.
 2. **This standard's version** follows section 4.1, without betas, and stays at `0.x`:
    MINOR for a new or stricter rule or new standard text, PATCH for wording. A version is
    published when its tag (`v0.2.0`) exists; until then it may still be corrected.
@@ -1058,7 +1059,9 @@ work is committed as it goes.
    for the project to fill in. Projects adopt a new version through a reviewed update
    that changes `.standard-version` and the commit their workflows pin together; the
    check fails if they differ, and a pull request can't lower `.standard-version`. Each
-   version's **Action needed:** bullets list what projects change, as steps.
+   version's **Action needed:** bullets list what projects change, as steps, each naming
+   its rules and its kind: `template` (brought in by `copier update`), `code` (the
+   project's own files, changed by hand) or `settings` (done by the maintainer, 7.4).
 4. **Exceptions.** A must rule that a project can't meet, or can't meet yet, is a row in
    `docs/exceptions.md`:
 
@@ -1070,8 +1073,8 @@ work is committed as it goes.
    ```
 
    - **Rule** is the number of one must rule in the standard, as specific as the standard
-     allows (`6.6.5`, or `6.4` where a subsection has no numbered rules), never a whole
-     section. Home Assistant's quality-scale rules are never listed here. Where each
+     allows (`6.6.5`, or `5.5`, a subsection without numbered rules), or a subsection
+     (`6.4`) when all of it is unmet; never a whole section. Home Assistant's quality-scale rules are never listed here. Where each
      case is recorded:
      - A quality-scale rule that doesn't apply: `exempt` in `quality_scale.yaml`, only
        under the rule's own exception, with its reason.
@@ -1094,7 +1097,7 @@ work is committed as it goes.
      can't waive (a quality-scale rule is `exempt` only under its own exception);
      identity and email (3.3); versions never reused (4.1); releases built by CI and
      audited (4.3.1, 4.3.4); privacy (6.1); security (6.2.1 to 6.2.4, 6.2.7); `LICENSE`
-     and `NOTICE` (7.1).
+     and `NOTICE` (7.1); and `.standard-version` (7.1), the only record of adoption.
    - A release (a version without `b`) has no `Adopting` exceptions; betas may.
    - The README's `## Known limitations` mentions any exception users would notice.
    - **The check** reports a failing rule that has an exception as a notice, not an

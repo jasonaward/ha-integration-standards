@@ -2,13 +2,22 @@
 
 ## 0.2.0 (2026-11-27)
 
-- **Action needed:** projects made with 0.1.0 update to the rules below: move client code
-  into a library on PyPI, drop `strings.json` and any polling-interval option, set the
-  minimum Home Assistant version to 2026.3.1 or later, adopt the new test tools,
-  `requirements_ci.txt`, `hacs.json` keys, changelog format, README text and sections and
-  release workflow, list the two new quality-scale rules, add the test plan and
-  `REVIEW.md` (and, where there can be untested variants, the "Variant report" form),
-  and pin the check to this version. (0.1.0 was never tagged, so no project runs its check.)
+- **Action needed:** (template: 2.6, 2.7, 4.3.1, 6.2.2, 6.2.4, 6.2.6, 7.5, 8.3) run
+  `copier update` for the workflows, test tools, scripts, `hacs.json` keys, Dependabot
+  settings and the pin to this version, and set the minimum Home Assistant version to
+  2026.3.1 or later. (0.1.0 was never tagged, so no project runs its check.)
+- **Action needed:** (template: 5.1, 5.2, 5.6, 5.7, 5.8, 6.6.1, 6.7.2, 6.8.4) bring in the
+  README text and sections, the test plan, `REVIEW.md` and, where there can be untested
+  variants, the "Variant report" form, and fill in each `TODO`.
+- **Action needed:** (code: 2.1, 4.2, 7.1) list the two new quality-scale rules, put the
+  changelog in the new format, and drop `strings.json`.
+- **Action needed:** (code: 6.4) move the code that talks to a device or service into a
+  library on PyPI.
+- **Action needed:** (code: 5.5, 6.2.5, 6.5, 6.6.2, 6.6.3, 6.8.1, 6.8.2, 6.8.3) drop any
+  polling-interval option, and build and test the behavior these rules describe: resilience
+  and, where they apply, untested variants. The check finds a polling option, but can't
+  tell whether the rest is done.
+- **Action needed:** (settings: 6.2.3, 6.2.7, 7.4) do the maintainer's setup.
 - **Home Assistant's rules first, read as written**: quality-scale claims hold against the
   rule's current text, not by a technicality, and `exempt` only under the rule's own
   exception; a rule a third-party library blocks stays `todo`. The few rules written for
@@ -92,11 +101,16 @@
   can't meet is recorded in `docs/exceptions.md`, as Permanent, Temporary or Adopting,
   with why it isn't met and the date the maintainer expects it, approved by the
   maintainer; the check turns excepted errors into notices, and each audit gives a
-  verdict on every exception; privacy, security, identity, release safeguards, license
-  and Home Assistant's own rules can't be excepted.
+  verdict on every exception; privacy, security, identity, release safeguards, license,
+  the adoption file and Home Assistant's own rules can't be excepted.
 - **Resilience**: time limits on every request, back-off, no overlapping requests where
   the device can't take them, confirmed writes, and a clean unload, with values the
   project states.
+- **Rules listed**: `RULES.md` lists every rule, whether it's a must or a should, and how
+  it's verified, since passing the check doesn't mean every rule is met. Tests keep the
+  list, references, examples and check in step with the standard's text.
+- **Findings name their rule**: every message from the check ends with one rule, so an
+  exception for any rule the check tests now works; before, most messages named none.
 - **General by design**: nothing in the standard, template, check or skill is specific to
   one integration; what is goes in the project's own files.
 - **Testing**: tests follow what each capability can change (reads only, changes it can

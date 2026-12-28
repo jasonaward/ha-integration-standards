@@ -138,16 +138,16 @@ def test_template_standard_version_matches():
 
 
 BREAKS = [
-    ("README.md", "offered as is", "offered freely", "5.2, hobby notice"),
-    ("README.md", "may not be permitted", "is permitted", "5.2, how it connects"),
-    ("README.md", "used here only to say", "used to say", "5.2, unofficial notice"),
-    ("README.md", "lengthy, iterative process", "quick process", "5.6, how it's made"),
+    ("README.md", "offered as is", "offered freely", "hobby notice"),
+    ("README.md", "may not be permitted", "is permitted", "how it connects"),
+    ("README.md", "used here only to say", "used to say", "unofficial notice"),
+    ("README.md", "lengthy, iterative process", "quick process", "how it's made"),
     ("README.md", "even if advised", "unless advised", "5.8"),
     (
         "README.md",
         "repository=ha-acme-heater",
         "repository=ha-other",
-        "5.7, HACS button",
+        "HACS button",
     ),
     ("README.md", "## Use cases", "## Ideas", "missing section '## Use cases'"),
     ("README.md", "### Reporting a problem", "### Getting help", "Reporting a problem"),
@@ -545,6 +545,8 @@ def test_minimum_age():
 def test_old_minimum_warns(project):
     _edit(project, "hacs.json", '"2026.3.1"', '"2026.4.0"')
     _edit(project, "README.md", "Home Assistant 2026.3 or later", "Home Assistant 2026.4 or later")
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("==2026.3.1", "==2026.4.0"))
     check_standard.date = _FixedDate
     try:
         report = check_standard.run(project)
@@ -643,9 +645,36 @@ def test_the_never_excepted_list_matches_the_standard():
     numbers = {a or b for a, b in listed}
     numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
     numbers |= {"2"}  # "section 2"
-    assert numbers == set(check_standard.NEVER_EXCEPTED), numbers ^ set(
-        check_standard.NEVER_EXCEPTED
+    # The only files of 7.1 no exception covers.
+    assert "`LICENSE`\n     and `NOTICE` (7.1); and `.standard-version` (7.1)" in line
+    numbers.discard("7.1")
+    assert set(check_standard.NEVER_EXCEPTED_FILES) == {"LICENSE", "NOTICE", ".standard-version"}
+    assert numbers == set(check_standard.NEVER_EXCEPTED)
+
+
+@pytest.mark.parametrize("rule", ["7.1", "8.3"])
+@pytest.mark.parametrize("content", [None, "nonsense\n", "0.0.1\n"])
+def test_no_exception_hides_the_adoption_file(project, rule, content):
+    _exceptions(project, f"| {rule} | Adopting | Stage 3. | 2099-01-01 | Jason Ward |")
+    file = project / ".standard-version"
+    file.unlink() if content is None else file.write_text(content)
+    errors = _errors(project)
+    assert any(e.startswith(".standard-version:") for e in errors), errors
+
+
+@pytest.mark.parametrize("section", ["", "\n## Exceptions\n\n- 8.4: still needed.\n"])
+def test_no_exception_hides_a_missing_verdict(project, section):
+    _exceptions(
+        project,
+        "| 8.4 | Temporary | Waiting. | 2099-01-01 | Jason Ward |",
+        "| 6.7.2 | Temporary | Waiting. | 2099-01-01 | Jason Ward |",
     )
+    audits = project / "docs/audits"
+    audits.mkdir(parents=True, exist_ok=True)
+    (audits / "0.1.0b1.md").write_text(f"# Audit\n{section}")
+    errors = check_standard.run(project, release=True).errors
+    expected = "no verdict on the exception for 6.7.2" if section else "no '## Exceptions' section"
+    assert any(expected in e for e in errors), errors
 
 
 def test_malformed_exceptions_fail(project):
@@ -778,20 +807,6 @@ def test_variant_form_is_required_when_there_are_variants(project):
     assert any("Variant report" in e for e in _errors(project))
 
 
-def test_rule_numbers_are_reviewed():
-    """The rule numbers exceptions may name are kept here, so a renumbering is reviewed."""
-    listed = {
-        line
-        for line in (ROOT / "tests/rules.txt").read_text(encoding="utf-8").splitlines()
-        if line and not line.startswith("#")
-    }
-    found = check_standard.standard_rules()
-    assert found == listed, (
-        f"rule numbers changed (added {sorted(found - listed)}, removed "
-        f"{sorted(listed - found)}): update tests/rules.txt and review projects' exceptions"
-    )
-
-
 def test_never_excepted_covers_parents_and_children_not_siblings(project):
     _exceptions(
         project,
@@ -811,3 +826,161 @@ def test_an_exception_covers_its_rule_and_below_never_above_or_beside(project):
         _exceptions(project, f"| {rule} | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
         errors = _errors(project)
         assert (not any("REVIEW.md: missing" in e for e in errors)) == covered, (rule, errors)
+
+
+def test_a_project_adopting_in_stages_can_except_what_8_5_says(project):
+    """Stage 4 is the README and changelog, so an earlier stage can except them."""
+    readme = project / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace("## Use cases", "## Ideas"))
+    (project / "CHANGELOG.md").write_text("# Changelog\n\nNot in the format yet.\n")
+    assert _errors(project)
+    _exceptions(
+        project,
+        *(f"| {rule} | Adopting | Stage 4. | 2099-01-01 | Jason Ward |" for rule in ("5.1", "4.2")),
+    )
+    # The minimum version (2.7) can't be excepted, and this README still gives it.
+    assert _errors(project) == []
+
+
+def test_license_and_notice_are_never_excepted_but_other_files_can_be(project):
+    (project / "LICENSE").unlink()
+    (project / "CONTRIBUTING.md").unlink()
+    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Jason Ward |")
+    errors = _errors(project)
+    assert any(e.startswith("LICENSE:") for e in errors), errors
+    assert not any(e.startswith("CONTRIBUTING.md:") for e in errors), errors
+
+
+def test_each_readme_section_has_its_rule():
+    for pattern, required in check_standard.README_SECTIONS:
+        if not required:
+            continue
+        assert check_standard.section_rule(pattern) != "5.1", pattern
+    assert check_standard.section_rule("Troubleshooting") == "5.1.17"
+    assert check_standard.section_rule("Configuration") == "5.1.7"
+    assert check_standard.section_rule("Configuration options") == "5.1.8"
+
+
+def test_a_7_1_exception_doesnt_cover_files_other_rules_need(project):
+    needed = ["SECURITY.md", ".gitignore", ".github/dependabot.yml"]
+    needed += [f".github/workflows/{name}" for name in ("codeql.yml", "release.yml")]
+    for name in needed:
+        (project / name).unlink()
+    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Jason Ward |")
+    errors = _errors(project)
+    for name in needed:
+        assert any(e.startswith(f"{name}: missing") for e in errors), (name, errors)
+
+
+def test_exception_rows_are_checked(project):
+    _exceptions(
+        project,
+        "| 6.3.3 | Temporary | A should rule. | 2099-01-01 | Jason Ward |",
+        "| 6.4 | Temporary | No such day. | 2027-02-30 | Jason Ward |",
+        "| 6.5 | Temporary | Not the maintainer. | 2099-01-01 | An AI assistant |",
+    )
+    errors = _errors(project)
+    for fragment in ("should rule needs no exception", "isn't a real date", "only the maintainer"):
+        assert any(fragment in e for e in errors), (fragment, errors)
+
+
+def test_the_minimum_version_must_be_the_one_tested(project):
+    tests = project / ".github/workflows/tests.yml"
+    text = tests.read_text(encoding="utf-8")
+    tests.write_text(text.replace("homeassistant==2026.3.1", "homeassistant==2026.9.0"))
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("no job for the minimum version" in w for w in report.warnings)
+
+
+def test_only_the_tests_workflow_schedule_counts(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    report = check_standard.run(project)
+    assert any("no scheduled run" in w for w in report.warnings), report.warnings
+
+
+def test_a_7_1_exception_never_hides_the_quality_scale_or_the_rest(project):
+    _exceptions(project, "| 7.1 | Permanent | Later. | Permanent | Jason Ward |")
+    scale = next(project.glob("custom_components/*/quality_scale.yaml"))
+    text = scale.read_text(encoding="utf-8")
+    scale.unlink()
+    assert any("quality_scale.yaml: missing" in e for e in _errors(project))
+    scale.write_text(text)
+    (project / "custom_components/another").mkdir()
+    assert any("exactly one integration" in e for e in _errors(project))
+
+
+def test_no_finding_a_never_excepted_rule_needs_is_under_another():
+    """Every file the check requires, where 8.4 allows no exception, is under that rule."""
+    files = {
+        **check_standard.REQUIRED_FILES,
+        **check_standard.REQUIRED_WORKFLOWS,
+        **check_standard.INTEGRATION_FILES,
+    }
+    exceptable = {
+        name
+        for name, rule in files.items()
+        if not any(check_standard._covers(n, rule) for n in check_standard.NEVER_EXCEPTED)
+    } - set(check_standard.NEVER_EXCEPTED_FILES)
+    assert exceptable == {
+        "README.md",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "CODE_OF_CONDUCT.md",
+        ".github/pull_request_template.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "translations/en.json",
+    }
+
+
+@pytest.mark.parametrize(
+    ("line", "named"),
+    [
+        ("packages: homeassistant==2026.3.1", True),
+        ('ha: "2026.3.1"', True),
+        ("packages: homeassistant==2026.3.10", False),
+        ("packages: homeassistant==2026.9.0 # was homeassistant==2026.3.1", False),
+        ("- name: minimum supported (2026.3.1)", False),
+    ],
+)
+def test_which_lines_name_the_minimum(line, named):
+    assert check_standard._names_version(f"      {line}\n", "2026.3.1") is named
+
+
+@pytest.mark.parametrize("again", ["0.9.0", "0.9.0:", "0.9.0.", "[0.9.0]", "v0.9.0,"])
+def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    (project / "CHANGELOG.md").write_text(f"# Changelog\n\n## 0.9.0\n\n## {again}\n")
+    errors = _errors(project)
+    assert any("a version appears twice" in e for e in errors), errors
+    assert any("the newest entry should be" in e for e in errors), errors
+
+
+def test_a_separate_daily_workflow_counts(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    (project / ".github/workflows/daily.yml").write_text(
+        "on:\n  schedule:\n    - cron: '23 6 * * *'\npermissions:\n  contents: read\n"
+        "jobs:\n  tests:\n    uses: ./.github/workflows/tests.yml\n"
+    )
+    report = check_standard.run(project)
+    assert not any("no scheduled run" in w for w in report.warnings), report.warnings
+
+
+def test_an_excepted_warning_is_a_notice(project):
+    tests = project / ".github/workflows/tests.yml"
+    tests.write_text(tests.read_text(encoding="utf-8").replace("schedule:", "nothing:"))
+    _exceptions(project, "| 7.5.1 | Temporary | Waiting. | 2099-01-01 | Jason Ward |")
+    report = check_standard.run(project)
+    assert not any("7.5.1" in w for w in report.warnings), report.warnings
+    assert any("no scheduled run" in n for n in report.notices), report.notices
+
+
+def test_every_finding_ends_with_exactly_one_rule(tmp_path):
+    """Whatever is wrong, even an empty folder checked for release."""
+    (tmp_path / "custom_components/x").mkdir(parents=True)
+    report = check_standard.run(tmp_path, release=True)
+    assert len(report.errors) > 20
+    for message in report.errors + report.warnings:
+        assert len(re.findall(r"\(\d+(?:\.\d+)+\)", message)) == 1, message
