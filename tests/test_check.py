@@ -670,13 +670,15 @@ def test_the_never_excepted_list_matches_the_standard():
         "* @jasonaward\n/docs/exceptions.md\n",
         "/docs/ @jasonaward\n",
         "* @jasonaward\n" + "# Padding.\n" * 300_000,
+        # Over the limit only as stored, with its Windows line endings.
+        "* @jasonaward\r\n" + "# Padding.\r\n" * 270_000,
     ],
     ids=lambda content: str(content)[:40],
 )
 def test_the_maintainer_owns_every_file(project, content):
     _exceptions(project, "| 7.1 | Adopting | Stage 3. | 2099-01-01 | Jason Ward |")
     file = project / ".github/CODEOWNERS"
-    file.unlink() if content is None else file.write_text(content)
+    file.unlink() if content is None else file.write_bytes(content.encode())
     errors = _errors(project)
     assert any(e.startswith(".github/CODEOWNERS:") for e in errors), errors
 
