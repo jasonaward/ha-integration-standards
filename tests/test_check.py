@@ -646,10 +646,46 @@ def test_the_never_excepted_list_matches_the_standard():
     numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
     numbers |= {"2"}  # "section 2"
     # The only files of 7.1 no exception covers.
-    assert "`LICENSE`\n     and `NOTICE` (7.1); and `.standard-version` (7.1)" in line
+    assert "`LICENSE`\n     and `NOTICE` (7.1); `.standard-version` (7.1)" in line
+    assert "`.github/CODEOWNERS` (7.1)" in line
     numbers.discard("7.1")
-    assert set(check_standard.NEVER_EXCEPTED_FILES) == {"LICENSE", "NOTICE", ".standard-version"}
+    assert set(check_standard.NEVER_EXCEPTED_FILES) == {
+        "LICENSE",
+        "NOTICE",
+        ".standard-version",
+        ".github/CODEOWNERS",
+    }
     assert numbers == set(check_standard.NEVER_EXCEPTED)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,
+        "",
+        "# * @jasonaward\n",
+        "* @someone\n",
+        "* @jasonaward @someone\n",
+        "* @jasonaward\n/docs/exceptions.md @someone\n",
+        "* @jasonaward\n/docs/exceptions.md\n",
+        "/docs/ @jasonaward\n",
+        "* @jasonaward\n" + "# Padding.\n" * 300_000,
+        # Over the limit only as stored, with its Windows line endings.
+        "* @jasonaward\r\n" + "# Padding.\r\n" * 270_000,
+    ],
+    ids=lambda content: str(content)[:40],
+)
+def test_the_maintainer_owns_every_file(project, content):
+    _exceptions(project, "| 7.1 | Adopting | Stage 3. | 2099-01-01 | Jason Ward |")
+    file = project / ".github/CODEOWNERS"
+    file.unlink() if content is None else file.write_bytes(content.encode())
+    errors = _errors(project)
+    assert any(e.startswith(".github/CODEOWNERS:") for e in errors), errors
+
+
+def test_this_repository_has_the_templates_owners():
+    ours = (ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
+    assert ours == (ROOT / "template/.github/CODEOWNERS").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("rule", ["7.1", "8.3"])

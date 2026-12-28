@@ -2,8 +2,8 @@
 
 ## 0.2.0 (2026-11-27)
 
-- **Action needed:** (template: 2.6, 2.7, 4.3.1, 6.2.2, 6.2.4, 6.2.6, 7.5, 8.3) run
-  `copier update` for the workflows, test tools, scripts, `hacs.json` keys, Dependabot
+- **Action needed:** (template: 2.6, 2.7, 4.3.1, 6.2.2, 6.2.4, 6.2.6, 7.1, 7.5, 8.3) run
+  `copier update` for the workflows, `CODEOWNERS`, test tools, scripts, `hacs.json` keys, Dependabot
   settings and the pin to this version, and set the minimum Home Assistant version to
   2026.3.1 or later. (0.1.0 was never tagged, so no project runs its check.)
 - **Action needed:** (template: 5.1, 5.2, 5.6, 5.7, 5.8, 6.6.1, 6.7.2, 6.8.4) bring in the
@@ -17,7 +17,8 @@
   polling-interval option, and build and test the behavior these rules describe: resilience
   and, where they apply, untested variants. The check finds a polling option, but can't
   tell whether the rest is done.
-- **Action needed:** (settings: 6.2.3, 6.2.7, 7.4) do the maintainer's setup.
+- **Action needed:** (settings: 6.2.3, 6.2.7, 7.4) do the maintainer's setup, with a
+  code owner's approval required on `main`.
 - **Home Assistant's rules first, read as written**: quality-scale claims hold against the
   rule's current text, not by a technicality, and `exempt` only under the rule's own
   exception; a rule a third-party library blocks stays `todo`. The few rules written for
@@ -102,7 +103,10 @@
   with why it isn't met and the date the maintainer expects it, approved by the
   maintainer; the check turns excepted errors into notices, and each audit gives a
   verdict on every exception; privacy, security, identity, release safeguards, license,
-  the adoption file and Home Assistant's own rules can't be excepted.
+  the adoption file, `CODEOWNERS` and Home Assistant's own rules can't be excepted.
+- **Maintainer's approval**: `.github/CODEOWNERS` names the maintainer as the only owner
+  of every file, and `main` requires a code owner's approval, so no one else's review,
+  a reviewer app's included, can approve a change or an exception.
 - **Resilience**: time limits on every request, back-off, no overlapping requests where
   the device can't take them, confirmed writes, and a clean unload, with values the
   project states.

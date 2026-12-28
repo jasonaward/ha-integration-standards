@@ -29,8 +29,8 @@ Kind `Permanent` (date `Permanent`), `Temporary` or `Adopting` (a date the maint
 chooses and may move with a new reason), approved by the maintainer; the check turns
 excepted errors into notices and fails a past date; each audit has an `## Exceptions`
 section with a verdict per row; privacy, security, account security, identity, release
-safeguards, license, `.standard-version` and Home Assistant's own rules can't be
-excepted. Dated facts
+safeguards, license, `.standard-version`, `CODEOWNERS` and Home Assistant's own rules
+can't be excepted. Dated facts
 ("in November 2026") are checked before they're relied on.
 
 1. Look for `.standard-version` in the repository.
@@ -215,7 +215,8 @@ of the maintainer's code" and "an independent audit".
   weekly, with a README line on how dependencies are kept current; a vulnerability fixed
   in a PATCH release, library first;
   read-only workflow permissions; CodeQL, Dependabot alerts, secret scanning with push
-  protection; `main` protected with required checks, signed commits and conversation
+  protection; `main` protected with required checks, a code owner's approval
+  (`.github/CODEOWNERS`: `* @jasonaward`), signed commits and conversation
   resolution; `v*` tags protected, releases immutable, a `release` environment needing
   the maintainer's approval; Dependabot updates proposed after a 7-day cooldown and
   merged by hand, never automatically; workflows read-only by default; hassfest pinned
