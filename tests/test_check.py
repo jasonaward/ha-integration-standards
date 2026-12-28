@@ -765,6 +765,10 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep.\n  1. 6.6.1: Remove. Evidence for another rule.", False),
         ("- 6.7.2: not looked at", False),
         ("- 6.7.2: Keepsake.", False),
+        ("- 6.7.2: `Kee_p`. No second reviewer yet.", False),
+        ("- 6.7.2: Kee_p. No second reviewer yet.", False),
+        ("- 6.7.2: Kee\\*p. No second reviewer yet.", False),
+        ("- 6.7.2: __Keep__. No second reviewer yet.", True),
         ("- 6.7.2: _Keep_.", False),
         ("- 6.7.2: _Keep_. No second reviewer yet.", True),
         ("- 6.7.21: Keep. Another rule.", False),
@@ -1103,6 +1107,9 @@ def test_which_lines_name_the_minimum(line, named):
         ('<img alt="Version" src="https://img.shields.io/x.svg">', True),
         ("<a href='x'><img src='https://img.shields.io/x.svg'></a>", True),
         ("[Not an image](https://img.shields.io/x.svg)", False),
+        ("![a][b]\n\n[b]: https://example.com/x.svg\n[b]: https://img.shields.io/x.svg", False),
+        ("""<img alt="src='https://img.shields.io/x.svg'" src="https://example.com/x">""", False),
+        ("""<img alt="src='https://example.com/x'" src="https://img.shields.io/x.svg">""", True),
         ("`![Version](https://img.shields.io/x.svg)`", False),
         ("```\n![Version](https://img.shields.io/x.svg)\n```", False),
         ("<!-- ![Version](https://img.shields.io/x.svg) -->", False),
@@ -1126,6 +1133,30 @@ def test_a_4_2_exception_doesnt_hide_an_older_kind_of_version_reused(project, ve
         (project / "CHANGELOG.md").write_text(text + older)
         errors = _errors(project)
         assert any("a version appears twice" in e for e in errors) is reused, errors
+
+
+@pytest.mark.parametrize("hidden", ["<!--\n{}\n-->", "```\n{}\n```"])
+def test_a_hidden_copy_of_the_entry_cant_become_the_release_notes(project, hidden):
+    """The release workflow takes its notes from the first line that looks like the heading."""
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text()
+    copy = hidden.format("## 0.1.0b1 (2026-01-01, beta)\n\n- Old notes.")
+    (project / "CHANGELOG.md").write_text(
+        text.replace("## 0.1.0b1 (", copy + "\n\n## 0.1.0b1 (", 1)
+    )
+    errors = _errors(project)
+    assert any("0.1.0b1" in e and "(4.1)" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "newest", ["1.2.0", "[1.2.0]", "1.2.0 (2027-01-01)", "v1.2.0 - 2027-01-01"]
+)
+def test_another_version_cant_be_the_newest(project, newest):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text()
+    entry = f"## {newest}\n\n- Notes.\n\n## 0.1.0b1 ("
+    (project / "CHANGELOG.md").write_text(text.replace("## 0.1.0b1 (", entry, 1))
+    assert any("the newest entry should be 0.1.0b1" in e for e in _errors(project))
 
 
 def test_code_that_opens_a_comment_doesnt_hide_the_changelog(project):
@@ -1154,6 +1185,7 @@ def test_an_example_in_a_code_block_isnt_a_release(project, fence):
         "**2027.01.15**",
         "**0.9.migration**",
         "**0.09.0 migration**",
+        "**2027.1.15 migration**",
         "0.9",
     ],
 )

@@ -467,16 +467,23 @@ def _atx(content: str) -> tuple[int, str] | None:
     return level, (bare if not bare or bare.endswith(" ") else text).strip()
 
 
+# Characters that would be formatting, and private ones that stand in for literal ones.
+LITERAL = {ord(c): 0xE000 + i for i, c in enumerate("*_`~[]!()&")}
+
+
 def _inline(text: str) -> str:
     """Markdown text without its formatting."""
-    text = INLINE.sub(lambda m: m[1] or m[3] or m[4] or "", text)
+    text = INLINE.sub(lambda m: (m[1] or m[3] or m[4] or "").translate(LITERAL), text)
     text = re.sub(r"!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", text)
-    text = re.sub(r"[*_`~]", "", unescape(text))
+    # An underscore inside a word isn't formatting.
+    text = re.sub(r"[*`~]|(?<![^\W_])_+|_+(?![^\W_])", "", unescape(text))
+    text = text.translate({private: literal for literal, private in LITERAL.items()})
     return " ".join(text.split())
 
 
-def _heading_versions(text: str) -> list[str]:
-    """The version number that starts each second-level heading, however it's formatted.
+def _heading_versions(text: str) -> list[tuple[str, bool]]:
+    """The version number that starts each second-level heading, however it's formatted,
+    and whether the heading is an entry's: only a date or a link follows the number.
 
     A published project adopting in place can have versions outside 4.1's format, and
     those can't be reused either.
@@ -492,7 +499,8 @@ def _heading_versions(text: str) -> list[str]:
                 re.IGNORECASE,
             )
             if version:
-                found.append(version[1].rstrip(".+-"))
+                rest = block.text[version.end() :].lstrip("]). :,-\u2013\u2014")
+                found.append((version[1].rstrip(".+-"), not rest or not rest[0].isalpha()))
     return found
 
 
@@ -531,18 +539,19 @@ def _image_targets(text: str) -> list[str]:
     address = r"\s*(?:<([^>\n]*)>|([^\s)]+))"
     alt = r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
     found = [m[2] or m[3] or "" for m in re.finditer(rf"{alt}\({address}", text)]
-    named = {
-        " ".join(m[1].lower().split()): m[2] or m[3]
-        for m in re.finditer(rf"(?m)^\[([^\]]+)\]:{address}", text)
-    }
+    named: dict[str, str] = {}
+    for m in re.finditer(rf"(?m)^\[([^\]]+)\]:{address}", text):
+        named.setdefault(" ".join(m[1].lower().split()), m[2] or m[3])  # the first one counts
     for match in re.finditer(rf"{alt}(?:\[([^\]]*)\])?(?!\()", text):
         found.append(named.get(" ".join((match[2] or match[1]).lower().split())) or "")
-    found += [
-        m[1] or m[2] or m[3]
-        for m in re.finditer(
-            r"""<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", text, re.IGNORECASE
-        )
-    ]
+    for tag in re.finditer(TAG, text):
+        if re.match(r"<img\s", tag[0], re.IGNORECASE):
+            for m in re.finditer(
+                r"""([^\s=>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))""", tag[0]
+            ):
+                if m[1].lower() == "src":
+                    found.append(m[2] or m[3] or m[4] or "")
+                    break
     return [unescape(url).strip() for url in found if url]
 
 
@@ -942,8 +951,16 @@ def check_changelog(p: Project) -> None:
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
     every = _heading_versions(text)
-    if len(set(every)) != len(every):
+    entries = [version for version, is_entry in every if is_entry]
+    if len({version for version, _ in every}) != len(every):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
+    elif len(re.findall(rf"(?m)^## {re.escape(p.version or '-')} \(", text)) > 1:
+        p.report.error(
+            "CHANGELOG.md",
+            f"a comment or code block repeats the {p.version} heading, and the release would "
+            "take its notes from the first one",
+            "4.1",
+        )
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
     for heading, body in re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
@@ -957,9 +974,9 @@ def check_changelog(p: Project) -> None:
                 f"**Action needed:** should be the first bullet in '## {heading}'",
                 "4.2",
             )
-    if p.version and not every:
+    if p.version and not entries:
         p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
-    elif p.version and every[0] != p.version:
+    elif p.version and entries[0] != p.version:
         p.report.error("CHANGELOG.md", f"the newest entry should be {p.version}", "4.1")
 
 
