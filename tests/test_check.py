@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 import shutil
 import struct
@@ -750,6 +751,13 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep.\n  - 2026.12: still no second reviewer.", True),
         ("- 6.7.2: Keep, Change or Remove. <evidence>", False),
         ("- 6.7.2: Keep or Change. Undecided.", False),
+        ("- 6.7.2: Keep | Change | Remove", False),
+        ("- 6.7.2: Keep or remove. Undecided.", False),
+        ("- 6.7.2: Keep. TODO", False),
+        ("- 6.7.2: Keep. Change the date once a reviewer is found.", True),
+        ("### Exceptions\n\n- 6.7.2: Keep. Two verdicts, one in a subsection.", True),
+        ("## Rules\n\n### Exceptions\n\n- 6.7.2: Keep. Not the section.", False),
+        ("# Exceptions\n\n- 6.7.2: Keep. Not the section.", False),
         ("> Rows are from docs/exceptions.md.\n---\n\n- 6.7.2: Keep. No reviewer.", True),
         ("| a | b |\n| - | - |\n| c | d |\n---\n\n- 6.7.2: Keep. No reviewer.", True),
         ("<details>\n<summary>Kept</summary>\n\n- 6.7.2: Keep. No reviewer.\n\n</details>", True),
@@ -1153,7 +1161,7 @@ def test_a_hidden_copy_of_the_entry_cant_become_the_release_notes(project, hidde
         text.replace("## 0.1.0b1 (", copy + "\n\n## 0.1.0b1 (", 1)
     )
     errors = _errors(project)
-    assert any("0.1.0b1" in e and "(4.1)" in e for e in errors), errors
+    assert any("start at: line" in e and "(4.3.1)" in e for e in errors), errors
 
 
 def test_the_visible_entry_has_to_be_the_one_the_release_uses(project):
@@ -1163,7 +1171,7 @@ def test_the_visible_entry_has_to_be_the_one_the_release_uses(project):
     text = text.replace("## 0.1.0b1 (", copy + "## [0.1.0b1] (", 1)
     (project / "CHANGELOG.md").write_text(text)
     errors = _errors(project)
-    assert any("hides a '## ' line" in e and "(4.1)" in e for e in errors), errors
+    assert any("hides a '## ' line" in e and "(4.3.1)" in e for e in errors), errors
 
 
 @pytest.mark.parametrize("hidden", ["<!--\n{}\n-->", "```\n{}\n```", "<details>\n{}\n</details>"])
@@ -1173,7 +1181,7 @@ def test_a_hidden_heading_cant_cut_the_release_notes_short(project, hidden):
     older = hidden.format("## 0.0.9 (2025-01-01)")
     (project / "CHANGELOG.md").write_text(f"{text}\n\n{older}\n\n- More notes.\n")
     errors = _errors(project)
-    assert any("hides a '## ' line" in e and "(4.1)" in e for e in errors), errors
+    assert any("hides a '## ' line" in e and "(4.3.1)" in e for e in errors), errors
 
 
 def test_a_hidden_heading_in_an_older_entry_is_fine(project):
@@ -1185,7 +1193,17 @@ def test_a_hidden_heading_in_an_older_entry_is_fine(project):
 
 
 @pytest.mark.parametrize(
-    "newest", ["1.2.0", "[1.2.0]", "1.2.0 (2027-01-01)", "v1.2.0 - 2027-01-01"]
+    "newest",
+    [
+        "1.2.0",
+        "[1.2.0]",
+        "1.2.0 (2027-01-01)",
+        "v1.2.0 - 2027-01-01",
+        "0.3.0 - Heat pumps (2027-02-10)",
+        "0.3.0 (10 February 2027)",
+        "1.2 (2027-02-10)",
+        "2026.12.0 (2027-02-10)",
+    ],
 )
 def test_another_version_cant_be_the_newest(project, newest):
     _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
@@ -1193,6 +1211,100 @@ def test_another_version_cant_be_the_newest(project, newest):
     entry = f"## {newest}\n\n- Notes.\n\n## 0.1.0b1 ("
     (project / "CHANGELOG.md").write_text(text.replace("## 0.1.0b1 (", entry, 1))
     assert any("the newest entry should be 0.1.0b1" in e for e in _errors(project))
+
+
+def _changelog(project, text: str, *, excepted: bool = True) -> list[str]:
+    """The check's 4.1 and 4.3.1 errors for a changelog, with 4.2 excepted or not."""
+    if excepted:
+        _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    (project / "CHANGELOG.md").write_text(f"# Changelog\n\n{text}\n")
+    return [e for e in _errors(project) if "(4.2)" not in e or not excepted]
+
+
+ENTRY = "## 0.1.0b1 (2026-11-19, beta)"
+
+
+@pytest.mark.parametrize(
+    "heading",
+    ["(2026-11-19) - Heat pumps", "(19 November 2026)", "(2026-11-19, hotfix)"],
+)
+def test_the_current_entry_counts_whatever_follows_its_number(project, heading):
+    text = f"## 0.1.0b1 {heading}\n\n- Notes.\n\n## 0.0.9 (2026-01-01)\n\n- Notes."
+    assert _changelog(project, text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "problem"),
+    [
+        (f"## Unreleased\n\n- **A**: new.\n\n{ENTRY}\n\n## 0.0.9 (2026-01-01)\n\n- B.", "no notes"),
+        (f"{ENTRY}\n", "no notes"),
+        (f"{ENTRY}\n\n- <!-- TODO -->\n", "no notes"),
+        (f"{ENTRY}\n\n## Added\n\n- **A**: new.", "'## Added' would end"),
+        (f"{ENTRY}\n\n- **A**: new.\n\n## Fixed\n\n- **B**: fixed.", "'## Fixed' would end"),
+        (f"{ENTRY}\n\n- A.\n\n### 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n0.0.9 (2026-01-01)\n---\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n# 0.0.9\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n ## 0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n##\t0.0.9 (2026-01-01)\n\n- B.", "would include '0.0.9"),
+        (f"{ENTRY}\n\n- A.\n\n ## Older versions\n\n- B.", "would include 'Older"),
+        (
+            f"## Upgrading to 0.1.0b1\n\n- A.\n\n{ENTRY}\n\n- B.\n\n```\n## example\n```\n\n- C.",
+            "hides a '## ' line",
+        ),
+        (f"{ENTRY}\n\n- A.\n\n```\n{ENTRY}\n```\n\n- B.", "hides a '## ' line"),
+        (
+            f"## Unreleased\n\n- A.\n\n{ENTRY}\n\n- B.\n\n<!--\n## x\n-->\n\n- C.",
+            "hides a '## ' line",
+        ),
+    ],
+)
+def test_the_release_notes_are_the_entry(project, text, problem):
+    errors = _changelog(project, text)
+    assert any(problem in e and "(4.3.1)" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"<!-- Template:\n## Unreleased\n\n- **Thing**: what changed. -->\n\n{ENTRY}\n\n- A.",
+        f"<!--\n## [version] - date\n-->\n\n{ENTRY}\n\n- A.",
+        f"{ENTRY}\n\n- A.\n\n### Highlights\n\n- B.\n\n### 0.1.0b1 in detail\n\n- C.",
+        f"{ENTRY}\n\n- A.\n\n## Older releases\n\n- B.",
+        f"{ENTRY}\r\n\r\n- A.\r\n\r\n## 0.0.9 (2026-01-01)\r\n\r\n- B.\r",
+    ],
+)
+def test_a_correct_entry_isnt_blocked(project, text):
+    assert _changelog(project, text) == []
+
+
+@pytest.mark.parametrize(
+    "heading", [f" {ENTRY}", ENTRY.replace("## ", "##\t"), f"{ENTRY[3:]}\n---"]
+)
+def test_a_heading_the_release_cant_find_fails(project, heading):
+    errors = _changelog(project, f"{heading}\n\n- A.", excepted=False)
+    assert any("no line starts with '## 0.1.0b1 ('" in e and "(4.2)" in e for e in errors), errors
+
+
+def test_the_check_takes_the_release_notes_as_the_workflow_does(tmp_path):
+    """release.yml's own command, on changelogs made of awkward lines."""
+    workflow = (ROOT / "template/.github/workflows/release.yml.jinja").read_text()
+    script = re.search(r"awk -v v=\"\$VERSION\" '(.*?)'", workflow, re.DOTALL)[1]
+    lines = [ENTRY, "## 0.0.9 (2026-01-01)", "## 0.1.0b10 (x)", " " + ENTRY, "##", "- A.", ""]
+    lines += ["<!--", "-->", "```", "### Notes", "## [0.1.0b1] (x)", f"{ENTRY}\r"]
+    rng = random.Random(0)  # noqa: S311
+    for _ in range(150):
+        text = "".join(rng.choice(lines) + "\n" for _ in range(rng.randint(1, 10)))
+        file = tmp_path / "CHANGELOG.md"
+        file.write_bytes(text.encode())
+        taken = subprocess.run(
+            ["awk", "-v", "v=0.1.0b1", script, str(file)],
+            capture_output=True,
+            check=True,
+        ).stdout.decode()
+        found = check_standard._release_lines(text, "0.1.0b1")
+        kept = text.split("\n")[found[0] : found[1]] if found else []
+        ours = "\n".join(line for line in kept if not line.startswith("## 0.1.0b1 ("))
+        assert ours.strip("\n") == taken.strip("\n"), text
 
 
 def test_code_that_opens_a_comment_doesnt_hide_the_changelog(project):
@@ -1224,7 +1336,6 @@ def test_an_example_in_a_code_block_isnt_a_release(project, fence):
         "**2027.1.15 migration**",
         "**2027.11.15**",
         "**1.2.0 (migration guide)**",
-        "0.9",
     ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):

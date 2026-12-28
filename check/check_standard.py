@@ -159,6 +159,11 @@ NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE", ".standard-version", ".github/CODEO
 FINDING_RULE = re.compile(r"\((\d+(?:\.\d+)*)\)$")
 # The header lines of an audit report (4.3.4).
 AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Context:", "Live test:"]
+# Headings some changelogs use inside a version's entry.
+SUBSECTIONS = {
+    "added", "changed", "deprecated", "removed", "fixed", "security", "breaking changes",
+    "bug fixes", "features", "enhancements", "action needed", "notes",
+}  # fmt: skip
 LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
 BRAND_REQUIRED = {
     "icon.png": 256,
@@ -268,6 +273,7 @@ class Block:
     parent: Block | None = None
     offset: int = 0
     code: bool = False  # whether the list item has a code block
+    line: int = -1  # the line a heading starts on, from 0
 
     @property
     def text(self) -> str:
@@ -285,8 +291,6 @@ class Markdown:
     def __init__(self, text: str) -> None:
         self.blocks: list[Block] = []
         self.visible: list[str] = []  # every line that isn't in a comment or code block
-        # Each '## ' line that isn't a heading, and how many level-2 headings precede it.
-        self.hidden: list[tuple[str, int]] = []
         self.items: list[Block] = []  # the open list items, outermost first
         self.paragraph: list[str] = []  # the open paragraph
         self.quoted = False  # whether that paragraph is in a quote
@@ -296,7 +300,9 @@ class Markdown:
         self.html: list[str] = []  # the open HTML block
         self.html_end = ""  # what closes it; a blank line if empty
         self.inside = 0  # how many list items the code or HTML block is in
-        for line in text.expandtabs(4).splitlines():
+        self.at = 0  # the current line, and the first one of the open paragraph
+        self.start = 0
+        for self.at, line in enumerate(text.expandtabs(4).split("\n")):
             self._line(line)
         self._close_html()
 
@@ -305,9 +311,9 @@ class Markdown:
         if self.items:
             self.items[-1].lines.append(content)
 
-    def _heading(self, level: int, lines: list[str]) -> None:
+    def _heading(self, level: int, lines: list[str], line: int) -> None:
         if not self.items:
-            self.blocks.append(Block(level, lines))
+            self.blocks.append(Block(level, lines, line=line))
 
     def _close_html(self) -> None:
         if not self.html:
@@ -351,8 +357,6 @@ class Markdown:
         content = line.strip()
         indent = len(line) - len(line.lstrip())
         if self._in_open_block(line, content, indent):
-            if line.startswith("## "):
-                self.hidden.append((line, sum(block.level == 2 for block in self.blocks)))
             return
         if not content:
             self.visible.append("")
@@ -370,8 +374,6 @@ class Markdown:
         if inner >= 4:
             if self.paragraph:
                 self._continue(content)
-            elif self.table and depth == len(self.items):
-                self._text(content)
             else:
                 del self.items[depth:]
                 if self.items:
@@ -379,7 +381,7 @@ class Markdown:
                 self.table = False
             return
         if same and any(self.paragraph) and re.fullmatch(r"=+|-+", content):
-            self._heading(1 if content[0] == "=" else 2, self.paragraph)
+            self._heading(1 if content[0] == "=" else 2, self.paragraph, self.start)
             self.paragraph = []
             return
         if self.paragraph and same and "|" in content and TABLE.match(content):
@@ -414,6 +416,8 @@ class Markdown:
             self.paragraph.append("")  # a link's address opens a paragraph but isn't shown
             self.visible.append(content)
         else:
+            if not any(self.paragraph):
+                self.start = self.at
             self.paragraph.append(content)
             self._text(content)
 
@@ -434,7 +438,7 @@ class Markdown:
             return
         if heading := _atx(content):
             self._text(heading[1])
-            self._heading(heading[0], [heading[1]])
+            self._heading(heading[0], [heading[1]], self.at)
         elif fence := FENCE.match(content):
             self.fence, self.inside = fence[1] or fence[2], len(self.items)
         elif content[0] == ">":
@@ -484,32 +488,42 @@ def _inline(text: str) -> str:
     return " ".join(text.split())
 
 
-def _heading_versions(text: str) -> list[tuple[str, bool]]:
-    """The version number that starts each second-level heading, however it's formatted,
-    and whether the heading is an entry's: only a date can follow the number.
+def _versions(text: str) -> tuple[list[str], list[str]]:
+    """The version number at the start of each second-level heading: however the heading
+    is formatted, and only those written plainly, which are the project's own entries.
 
-    A published project adopting in place can have versions outside 4.1's format, and
-    those can't be reused either.
+    A published project adopting in place can have versions outside 4.1's format.
     """
-    found = []
+    every, plain = [], []
     for block in Markdown(text).blocks:
-        if block.level == 2:
-            version = re.match(
-                r"[\[(]*(?:(?:version|release) )?v?"
-                r"((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2,}(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)"
-                r"(?![a-z\d]|\.\d)",
-                block.text,
-                re.IGNORECASE,
-            )
-            if version:
-                number = version[1].rstrip(".+-")
-                # A date can look like a version: 2027.1.15.
-                entry = int(number.split(".")[0]) < 1900 and re.fullmatch(
-                    r"[\]): ,\u2013\u2014-]*[(\[]?[\d./-]*(?:, ?beta)?[)\]]?",
-                    block.text[version.end() :],
-                )
-                found.append((number, bool(entry)))
-    return found
+        if block.level != 2:
+            continue
+        number = re.match(r"\[?v?(\d+(?:\.\d+)+[^\s\]]*)", block.lines[0], re.IGNORECASE)
+        if number:
+            plain.append(re.sub(r"\W+$", "", number[1]))
+        number = re.match(
+            r"[\[(]*(?:(?:version|release) )?v?"
+            r"(\d+(?:\.\d+)+(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)(?![a-z\d]|\.\d)",
+            block.text,
+            re.IGNORECASE,
+        )
+        if number:
+            every.append(re.sub(r"\W+$", "", number[1]))
+    return every, plain
+
+
+def _release_lines(text: str, version: str) -> tuple[int, int] | None:
+    """The first line of a version's entry and the line after its last, as release.yml
+    finds them: without reading Markdown, and past a second copy of the same heading."""
+    lines = text.split("\n")
+    heading = f"## {version} ("
+    start = next((i for i, line in enumerate(lines) if line.startswith(heading)), None)
+    if start is None:
+        return None
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("## ") and not lines[i].startswith(heading):
+            return start, i
+    return start, len(lines)
 
 
 def _verdicts(text: str) -> list[str] | None:
@@ -523,7 +537,8 @@ def _verdicts(text: str) -> list[str] | None:
             seen = seen or inside
     words = "(?:Keep|Change|Remove)"
     verdict = re.compile(
-        rf"(?:\[[ xX]\] )?(\d+(?:\.\d+)+) ?: ?{words}\b(?! ?(?:,|/|or\b) ?{words}\b)(.*)"
+        rf"(?:\[[ xX]\] )?(\d+(?:\.\d+)+) ?: ?{words}\b"
+        rf"(?! ?(?:, ?|/ ?|\| ?|(?:, )?or ){words}\b)(.*)"
     )
     rules = standard_rules()
     found = []
@@ -535,7 +550,9 @@ def _verdicts(text: str) -> list[str] | None:
                 other = re.match(r"(\d+(?:\.\d+)+) ?:", below.text)
                 if below.parent is item and not (other and other[1] in rules):
                     evidence.append(below.text)
-            if item.code or any(re.search(r"\w", part) for part in evidence):
+            # A choice left open or a placeholder isn't evidence.
+            empty = r"(?i)\b(?:or|keep|change|remove|undecided|todo|tbd)\b"
+            if item.code or any(re.search(r"\w", re.sub(empty, "", part)) for part in evidence):
                 found.append(match[1])
     return found if seen else None
 
@@ -960,9 +977,8 @@ def check_changelog(p: Project) -> None:
             )
         versions.append(found[1])
     # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = _heading_versions(text)
-    entries = [version for version, is_entry in every if is_entry]
-    if len({version for version, _ in every}) != len(every):
+    every, entries = _versions(text)
+    if len(set(every)) != len(every) or len(set(entries)) != len(entries):
         p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
     elif versions != sorted(versions, key=version_key, reverse=True):
         p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
@@ -977,7 +993,8 @@ def check_changelog(p: Project) -> None:
                 f"**Action needed:** should be the first bullet in '## {heading}'",
                 "4.2",
             )
-    _check_release_notes(p, text)
+    if p.version:
+        _check_release_notes(p, text)
     if p.version and not entries:
         p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
     elif p.version and entries[0] != p.version:
@@ -985,24 +1002,51 @@ def check_changelog(p: Project) -> None:
 
 
 def _check_release_notes(p: Project, text: str) -> None:
-    """4.1: the notes the release workflow takes should be the entry readers see.
-
-    It takes the lines from '## <version> (' to the next '## ', without reading Markdown.
-    """
-    page = Markdown(text)
-    headings = [block.text for block in page.blocks if block.level == 2]
-    current = next(
-        (i for i, h in enumerate(headings) if (p.version or "-") in re.split(r"[^\w.+-]+", h)),
-        len(headings),
-    )
-    for line, before in page.hidden:
-        if before <= current + 1 or line.startswith(f"## {p.version} ("):
+    """4.3.1: the notes the release workflow takes should be the entry readers see."""
+    found = _release_lines(text, p.version)
+    if found is None:
+        if p.version in _versions(text)[1]:
             p.report.error(
                 "CHANGELOG.md",
-                f"a comment, code or HTML hides a '## ' line that the release's notes would "
-                f"start or end at: {line}",
-                "4.1",
+                f"no line starts with '## {p.version} (', which the release workflow looks for",
+                "4.2",
             )
+        return
+    start, end = found
+    lines = text.split("\n")
+    headings = {block.line: block for block in Markdown(text).blocks if block.level}
+    hides = "a comment, code or HTML hides a '## ' line that the release's notes would"
+    problem = ""
+    copies = [
+        i
+        for i in range(start + 1, end)
+        if lines[i].startswith(f"## {p.version} (") and i not in headings
+    ]
+    if start not in headings:
+        problem = f"{hides} start at: line {start + 1}"
+    elif copies:
+        problem = f"{hides} skip: line {copies[0] + 1}"
+    elif end < len(lines) and end not in headings:
+        problem = f"{hides} end at: line {end + 1}"
+    elif end < len(lines) and headings[end].text.lower() in SUBSECTIONS:
+        problem = (
+            f"'{lines[end].strip()}' would end the release's notes: put its bullets in the entry"
+        )
+    elif not re.search(
+        r"\w", _inline("\n".join(Markdown("\n".join(lines[start + 1 : end])).visible))
+    ):
+        problem = f"the entry for {p.version} has no notes"
+    for line, block in headings.items():
+        other = re.match(r"\[?v?(\d+(?:\.\d+)+\S*)[\]): -]*(?:\(?\d[\d-]*\)?)?$", block.text)
+        if start < line < end and (
+            block.level <= 2 or (other and other[1].rstrip("])") != p.version)
+        ):
+            problem = problem or (
+                f"the release's notes would include '{block.text}' (line {line + 1}): "
+                "start it with '## '"
+            )
+    if problem:
+        p.report.error("CHANGELOG.md", problem, "4.3.1")
 
 
 def check_quality_scale(p: Project) -> None:

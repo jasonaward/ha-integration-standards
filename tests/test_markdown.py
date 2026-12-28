@@ -2,12 +2,16 @@
 
 import random
 import re
+import sys
 from html.parser import HTMLParser
+from pathlib import Path
 
-import check_standard
 import cmarkgfm
 import pytest
 from cmarkgfm.cmark import Options
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "check"))
+import check_standard  # noqa: E402
 
 LINES = [
     "",
@@ -147,3 +151,8 @@ def test_the_reader_agrees_with_github(seed):
         text = document(rng, 7)
         page = expected(text)
         assert page is None or read(text) == page, text
+
+
+def test_an_indented_line_ends_a_table():
+    text = "| a | b |\n| - | - |\n    code\nTitle\n---\n"
+    assert read(text) == expected(text) == [(2, "Title")]

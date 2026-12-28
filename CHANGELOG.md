@@ -65,7 +65,8 @@
   environment; hassfest and the HACS action, which have no current tags, pinned to dated
   commits and refreshed before each release.
 - **Changelog**: bullets only; **Action needed:** is the first bullet, since it's shown as
-  the update's release notes.
+  the update's release notes. The check takes those notes as the release workflow does,
+  and fails if they'd be empty, cut short or include another version's entry.
 - **README**: the introduction links the manufacturer's or service's website; the notices
   describe aims rather than claims, and the unofficial notice fits a service used like
   the app, a public interface, or a local device; the load section only for integrations
@@ -102,8 +103,9 @@
   can't meet is recorded in `docs/exceptions.md`, as Permanent, Temporary or Adopting,
   with why it isn't met and the date the maintainer expects it, approved by the
   maintainer; the check turns excepted errors into notices, and each audit gives a
-  verdict on every exception (`Keep`, `Change` or `Remove`, with evidence); privacy, security, identity, release safeguards, license,
-  the adoption file, `CODEOWNERS` and Home Assistant's own rules can't be excepted.
+  verdict on every exception (`Keep`, `Change` or `Remove`, with evidence); privacy,
+  security, identity, release safeguards, license, the adoption file, `CODEOWNERS` and
+  Home Assistant's own rules can't be excepted.
 - **Maintainer's approval**: `.github/CODEOWNERS` names the maintainer as the only owner
   of every file, and `main` requires a code owner's approval, so no one else's review,
   a reviewer app's included, can approve a change or an exception.

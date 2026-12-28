@@ -222,7 +222,9 @@ as bullets only: one per change, starting with the bold name of the thing it aff
 GitHub adaptation, 5.9). Anything users
 must act on is a bullet starting with **Action needed:**, says what to do, and comes
 first in its version's section: the Marketplace and HACS show the section as the
-update's release notes.
+update's release notes. The release workflow takes those notes from the line starting
+`## <version> (` up to the next line starting `## `, even one in a comment or a code
+block, so below that heading only older versions' headings start that way.
 
 ### 4.3 Releases
 
