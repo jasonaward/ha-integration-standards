@@ -757,6 +757,29 @@ def test_each_row_needs_its_own_verdict(project):
         assert any("exception for 6.7.2" in e for e in errors) is not accepted, errors
 
 
+@pytest.mark.parametrize(
+    ("url", "warned"),
+    [
+        ("https://img.shields.io/github/v/release/acme/heater", True),
+        ("https://shields.io/x.svg", True),
+        ("https://example.com/badge.svg", True),
+        ("https://example.com/badge.svg?from=my.home-assistant.io/badges", True),
+        ("https://example.com/badge.svg?from=api.scorecard.dev/", True),
+        ("https://[broken/badge.svg", True),
+        ("docs/images/badge.png", True),
+        ("https://my.home-assistant.io/badges/brand.svg", False),
+        ("https://api.scorecard.dev/projects/github.com/acme/heater/badge", False),
+        ("https://example.com/shields.io.png", False),
+        ("https://notshields.io/x.svg", False),
+    ],
+)
+def test_badges_are_judged_by_their_host(project, url, warned):
+    readme = project / "README.md"
+    readme.write_text(readme.read_text() + f"\n![Image]({url})\n")
+    warnings = check_standard.run(project).warnings
+    assert any("badges other than" in w for w in warnings) is warned, warnings
+
+
 def test_malformed_exceptions_fail(project):
     _exceptions(
         project,

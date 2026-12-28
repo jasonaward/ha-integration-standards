@@ -22,6 +22,7 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 STANDARD = HERE.parent / "STANDARD.md"
@@ -228,6 +229,20 @@ class Project:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def _other_badge(url: str) -> bool:
+    """True for a badge that isn't an install button or Scorecard's, judged by its host."""
+    try:
+        parts = urlsplit(url)
+        host, path = parts.hostname or "", parts.path
+    except ValueError:
+        host, path = "", ""
+    if host == "api.scorecard.dev" or (
+        host == "my.home-assistant.io" and path.startswith("/badges/")
+    ):
+        return False
+    return "badge" in url or host == "shields.io" or host.endswith(".shields.io")
 
 
 def _norm(text: str) -> str:
@@ -833,13 +848,7 @@ def check_readme(p: Project) -> None:
         r.error(where, "'## Development' should start with the how-it's-made statement", "5.6")
 
     badges = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
-    others = [
-        b
-        for b in badges
-        if "my.home-assistant.io/badges" not in b
-        and "api.scorecard.dev/" not in b
-        and ("badge" in b or "shields.io" in b)
-    ]
+    others = [b for b in badges if _other_badge(b)]
     if others:
         r.warn(where, f"badges other than the install buttons and Scorecard: {len(others)}", "5.7")
     if re.search(r"\bTODO\b", text):
