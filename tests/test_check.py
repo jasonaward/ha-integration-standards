@@ -743,6 +743,17 @@ def test_no_exception_hides_a_missing_verdict(project, section):
         ("- 6.7.2: Keep.\n  - **6.6.1**: Keep. Evidence for another rule.", False),
         ("## Notes\n\n- 6.7.2: Keep. In another section.", False),
         ("- 6.7.2 Keep. No colon.", False),
+        ("- 6.7.2: Keep. <https://github.com/acme/x/issues/1>", True),
+        ("- 6.7.2: Keep. `<domain>`", True),
+        ("- 6.7.2: Keep. <br>", False),
+        ("- 6.7.2: Keep.\n\n  ```\n  No reviewer: 404\n  ```", True),
+        ("- 6.7.2: Keep.\n  - 2026.12: still no second reviewer.", True),
+        ("- 6.7.2: Keep, Change or Remove. <evidence>", False),
+        ("- 6.7.2: Keep or Change. Undecided.", False),
+        ("> Rows are from docs/exceptions.md.\n---\n\n- 6.7.2: Keep. No reviewer.", True),
+        ("| a | b |\n| - | - |\n| c | d |\n---\n\n- 6.7.2: Keep. No reviewer.", True),
+        ("<details>\n<summary>Kept</summary>\n\n- 6.7.2: Keep. No reviewer.\n\n</details>", True),
+        ("- 5.7: the `<!--` marker is right.\n- 6.7.2: Keep. No reviewer.", True),
         ("- 6.7.2: Keep.\n\n  No second reviewer yet.", True),
         ("- 6.7.2: Keep.\n\n  - 6.6.1: Keep. Evidence for another rule.", False),
         ("    - 6.7.2: Keep. A code block, not a bullet.", False),
@@ -1095,6 +1106,8 @@ def test_which_lines_name_the_minimum(line, named):
         ("`![Version](https://img.shields.io/x.svg)`", False),
         ("```\n![Version](https://img.shields.io/x.svg)\n```", False),
         ("<!-- ![Version](https://img.shields.io/x.svg) -->", False),
+        ("```sh``` is needed.\n\n![Version](https://img.shields.io/x.svg)", True),
+        ("A `<!--` marker.\n\n![Version](https://img.shields.io/x.svg)", True),
     ],
 )
 def test_badges_are_found_in_every_form(project, image, warned):
@@ -1102,6 +1115,24 @@ def test_badges_are_found_in_every_form(project, image, warned):
     readme.write_text(readme.read_text() + f"\n{image}\n")
     warnings = check_standard.run(project).warnings
     assert any("badges other than" in w for w in warnings) is warned, warnings
+
+
+@pytest.mark.parametrize("version", ["1.2.0", "0.0.9-beta.1", "0.9.0rc1", "0.9.0.1", "2024.1.0"])
+def test_a_4_2_exception_doesnt_hide_an_older_kind_of_version_reused(project, version):
+    _exceptions(project, "| 4.2 | Adopting | Stage 4. | 2099-01-01 | Jason Ward |")
+    text = (project / "CHANGELOG.md").read_text().rstrip("\n")
+    for times, reused in ((1, False), (2, True)):
+        older = f"\n\n## {version}\n\n- Notes.\n" * times
+        (project / "CHANGELOG.md").write_text(text + older)
+        errors = _errors(project)
+        assert any("a version appears twice" in e for e in errors) is reused, errors
+
+
+def test_code_that_opens_a_comment_doesnt_hide_the_changelog(project):
+    text = (project / "CHANGELOG.md").read_text()
+    unreleased = "## Unreleased\n\n- **README**: a stray `<!--` is gone.\n\n## 0.1.0b1 ("
+    (project / "CHANGELOG.md").write_text(text.replace("## 0.1.0b1 (", unreleased, 1))
+    assert _errors(project) == []
 
 
 @pytest.mark.parametrize("fence", ["```", "~~~~"])
@@ -1124,8 +1155,6 @@ def test_an_example_in_a_code_block_isnt_a_release(project, fence):
         "**0.9.migration**",
         "**0.09.0 migration**",
         "0.9",
-        "0.9.0.1",
-        "10.9.0",
     ],
 )
 def test_a_number_in_a_heading_isnt_a_version(project, heading):
@@ -1171,6 +1200,7 @@ def test_a_4_2_exception_doesnt_hide_a_reused_version(project, again):
         "##\t0.9.0",
         "## 0\\.9.0",
         "## 0.9.0\r",
+        "- a stray `<!--` marker\n\n## 0.9.0",
     ],
 )
 def test_a_4_2_exception_doesnt_hide_a_version_reused_in_html(project, line):

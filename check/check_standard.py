@@ -235,6 +235,28 @@ class Project:
 FENCE = re.compile(r"(`{3,})[^`]*$|(~{3,})")
 MARKER = re.compile(r"(?:[-*+]|(\d{1,9})[.)])(?=\s|$)")
 RULER = re.compile(r"(?:(?:\*[ ]*){3,}|(?:-[ ]*){3,}|(?:_[ ]*){3,})$")
+TABLE = re.compile(r"\|?[ ]*:?-+:?[ ]*(?:\|[ ]*:?-+:?[ ]*)*\|?$")
+DEFINITION = re.compile(r"\[[^\]]+\]:[ ]*\S+(?:[ ]+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?$")
+# The HTML that starts a block, which lasts until its closing text or a blank line.
+RAW_HTML = re.compile(r"<(pre|script|style|textarea)(?=[\s>]|$)", re.IGNORECASE)
+BLOCK_HTML = re.compile(
+    r"</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|"
+    r"details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|"
+    r"head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|"
+    r"option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)"
+    r"(?=\s|/?>|$)",
+    re.IGNORECASE,
+)
+ATTRIBUTE = r"\s+[a-zA-Z_:][\w.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?"
+TAG = rf"<[a-zA-Z][a-zA-Z\d-]*(?:{ATTRIBUTE})*\s*/?>|</[a-zA-Z][a-zA-Z\d-]*\s*>"
+INLINE = re.compile(
+    r"\\([^\w\s])"  # an escaped character
+    r"|(?<!`)(`+)(?!`)(.+?)(?<!`)\2(?!`)"  # code
+    r"|<!--.*?--!?>"
+    r"|<([a-zA-Z][a-zA-Z\d+.-]+:[^\s<>]*|[^\s<>@`]+@[^\s<>@`]+)>"  # a bare link
+    rf"|{TAG}",
+    re.DOTALL,
+)
 
 
 @dataclass
@@ -245,16 +267,194 @@ class Block:
     lines: list[str]
     parent: Block | None = None
     offset: int = 0
+    code: bool = False  # whether the list item has a code block
 
     @property
     def text(self) -> str:
         return _inline("\n".join(self.lines))
 
 
-def _without_comments(text: str) -> str:
-    """Text without HTML comments; one that isn't closed hides the rest."""
-    first, *others = text.split("<!--")
-    return first + "".join(part.partition("-->")[2] for part in others)
+class Markdown:
+    """Headings, list items and visible text as GitHub shows them.
+
+    Comments and code blocks aren't text. tests/test_markdown.py compares this with
+    GitHub's own parser.
+    """
+
+    def __init__(self, text: str) -> None:
+        self.blocks: list[Block] = []
+        self.visible: list[str] = []  # every line that isn't in a comment or code block
+        self.items: list[Block] = []  # the open list items, outermost first
+        self.paragraph: list[str] = []  # the open paragraph
+        self.quoted = False  # whether that paragraph is in a quote
+        self.table = False
+        self.empty = False  # whether the last line was a bullet without text
+        self.fence = ""
+        self.html: list[str] = []  # the open HTML block
+        self.html_end = ""  # what closes it; a blank line if empty
+        self.inside = 0  # how many list items the code or HTML block is in
+        for line in text.expandtabs(4).splitlines():
+            self._line(line)
+        self._close_html()
+
+    def _text(self, content: str) -> None:
+        self.visible.append(content)
+        if self.items:
+            self.items[-1].lines.append(content)
+
+    def _heading(self, level: int, lines: list[str]) -> None:
+        if not self.items:
+            self.blocks.append(Block(level, lines))
+
+    def _close_html(self) -> None:
+        if not self.html:
+            return
+        # A comment that isn't closed hides the rest of the block.
+        first, *others = "\n".join(self.html).split("<!--")
+        html = first + "".join(part.partition("-->")[2] for part in others)
+        self.html = []
+        self.visible.append(html)
+        if self.items:
+            shown = unescape(re.sub(r"</?[a-zA-Z][^>]*(?:>|\Z)", "", html))
+            # Escaped, because Markdown's formatting isn't read inside HTML.
+            self.items[-1].lines.append(re.sub(r"([^\w\s])", r"\\\1", shown))
+        for heading in re.finditer(
+            r"<h([1-6])\b[^>]*>(.*?)(?=</h[1-6]|\Z)", html, re.DOTALL | re.IGNORECASE
+        ):
+            self._heading(int(heading[1]), [heading[2]])
+
+    def _in_open_block(self, line: str, content: str, indent: int) -> bool:
+        """Handle a line of an open code or HTML block."""
+        if not self.fence and not self.html:
+            return False
+        base = self.items[self.inside - 1].offset if self.inside else 0
+        if content and indent < base:  # the list item, and so its block, has ended
+            self.fence = ""
+            self._close_html()
+            return False
+        if self.fence:
+            if indent - base < 4 and re.fullmatch(
+                rf"{self.fence[0]}{{{len(self.fence)},}}", content
+            ):
+                self.fence = ""
+            elif content and self.inside:
+                self.items[self.inside - 1].code = True
+            return True
+        if not self.html_end and not content:
+            self._close_html()
+            return False
+        self.html.append(content)
+        if self.html_end and self.html_end in line.lower():
+            self._close_html()
+        return True
+
+    def _line(self, line: str) -> None:
+        content = line.strip()
+        indent = len(line) - len(line.lstrip())
+        if self._in_open_block(line, content, indent):
+            return
+        if not content:
+            self.paragraph = []
+            self.table = False
+            if self.empty and indent < self.items[-1].offset:
+                self.items.pop()  # an empty bullet ends at a blank line
+            self.empty = False
+            return
+        self.empty = False
+        depth = sum(indent >= item.offset for item in self.items)
+        inner = indent - (self.items[depth - 1].offset if depth else 0)
+        # Whether this line is in the open paragraph's own quote and list item.
+        same = depth == len(self.items) and not self.quoted
+        if inner >= 4:
+            if self.paragraph:
+                self._continue(content)
+            elif self.table and depth == len(self.items):
+                self._text(content)
+            else:
+                del self.items[depth:]
+                if self.items:
+                    self.items[-1].code = True
+                self.table = False
+            return
+        if same and any(self.paragraph) and re.fullmatch(r"=+|-+", content):
+            self._heading(1 if content[0] == "=" else 2, self.paragraph)
+            self.paragraph = []
+            return
+        if self.paragraph and same and "|" in content and TABLE.match(content):
+            if _cells(self.paragraph[-1]) == _cells(content):
+                self.paragraph, self.table = [], True
+                return
+        if not self._starts_block(content, same and bool(self.paragraph)):
+            if self.paragraph:
+                self._continue(content)
+                return
+            if self.table and depth == len(self.items):
+                self._text(content)
+                return
+        del self.items[depth:]
+        self.paragraph, self.quoted, self.table = [], False, False
+        while not RULER.match(content) and (marker := MARKER.match(content)):
+            rest = content[marker.end() :]
+            spaces = len(rest) - len(rest.lstrip())
+            self.empty = not rest.strip()
+            code = spaces > 4
+            indent += marker.end() + (1 if code or self.empty else spaces)
+            item = Block(0, [], self.items[-1] if self.items else None, indent, code)
+            self.blocks.append(item)
+            self.items.append(item)
+            content = "" if code else rest.strip()
+        if content:
+            self._open(line, content)
+
+    def _continue(self, content: str) -> None:
+        if DEFINITION.match(content) and not any(self.paragraph):
+            self.paragraph.append("")  # a link's address opens a paragraph but isn't shown
+            self.visible.append(content)
+        else:
+            self.paragraph.append(content)
+            self._text(content)
+
+    def _starts_block(self, content: str, interrupts: bool) -> bool:
+        """Whether a line starts something other than a paragraph."""
+        if RULER.match(content) or _atx(content) or FENCE.match(content) or content[0] == ">":
+            return True
+        if marker := MARKER.match(content):
+            # Only a bullet or a 1 with text can interrupt a paragraph.
+            return not interrupts or (marker[1] in (None, "1") and marker.end() < len(content))
+        if content.startswith("<!--") or RAW_HTML.match(content) or BLOCK_HTML.match(content):
+            return True
+        return not interrupts and bool(re.fullmatch(TAG, content))
+
+    def _open(self, line: str, content: str) -> None:
+        """Start the heading, quote, code, HTML or paragraph on a line."""
+        if RULER.match(content):
+            return
+        if heading := _atx(content):
+            self._text(heading[1])
+            self._heading(heading[0], [heading[1]])
+        elif fence := FENCE.match(content):
+            self.fence, self.inside = fence[1] or fence[2], len(self.items)
+        elif content[0] == ">":
+            quote = re.sub(r"^(?:>[ ]?)+", "", content).strip()
+            heading = _atx(quote)
+            self._text(heading[1] if heading else quote)
+            plain = quote and not (RULER.match(quote) or heading or FENCE.match(quote))
+            self.paragraph, self.quoted = [quote] if plain else [], True
+        elif self._starts_block(content, False):
+            raw = RAW_HTML.match(content)
+            self.html_end = "-->" if content.startswith("<!--") else ""
+            if raw:
+                self.html_end = f"</{raw[1].lower()}>"
+            self.html, self.inside = [content], len(self.items)
+            if self.html_end and self.html_end in line.lower():
+                self._close_html()
+        else:
+            self._continue(content)
+
+
+def _cells(row: str) -> int:
+    """How many cells a table row has."""
+    return len(re.findall(r"(?<!\\)\|", row.strip().removeprefix("|").removesuffix("|"))) + 1
 
 
 def _atx(content: str) -> tuple[int, str] | None:
@@ -267,160 +467,73 @@ def _atx(content: str) -> tuple[int, str] | None:
     return level, (bare if not bare or bare.endswith(" ") else text).strip()
 
 
-def _blocks(text: str) -> list[Block]:
-    """Headings and list items as Markdown shows them, without comments and code blocks.
-
-    tests/test_markdown.py compares this with a complete Markdown parser.
-    """
-    text = _without_comments(text.expandtabs(4))
-    blocks: list[Block] = []
-    items: list[Block] = []  # the open list items, outermost first
-    paragraph: list[str] = []  # the open paragraph
-    fence, fence_items = "", 0
-    empty = False  # whether the last line was a bullet without text
-    for line in text.splitlines():
-        content = line.strip()
-        indent = len(line) - len(line.lstrip())
-        if fence:
-            if content and fence_items and indent < items[fence_items - 1].offset:
-                fence = ""  # the list item, and so its code block, has ended
-            else:
-                base = items[fence_items - 1].offset if fence_items else 0
-                if indent - base < 4 and re.fullmatch(rf"{fence[0]}{{{len(fence)},}}", content):
-                    fence = ""
-                continue
-        if not content:
-            paragraph = []
-            if empty and indent < items[-1].offset:
-                items.pop()  # an empty bullet ends at a blank line
-            empty = False
-            continue
-        empty = False
-        depth = sum(indent >= item.offset for item in items)
-        inner = indent - (items[depth - 1].offset if depth else 0)
-        ruler = RULER.match(content)
-        marker = None if ruler else MARKER.match(content)
-        if marker and paragraph and depth == len(items):
-            # Only a bullet or a 1 with text can interrupt a paragraph.
-            if marker[1] not in (None, "1") or marker.end() == len(content):
-                marker = None
-        opening = FENCE.match(content)
-        atx = _atx(content)
-        if inner >= 4:
-            ruler = marker = opening = atx = None
-            if not paragraph:
-                del items[depth:]
-                continue  # an indented code block
-        if paragraph and not (ruler or marker or opening or atx):
-            if depth == len(items) and inner < 4 and re.fullmatch(r"=+|-+", content):
-                if not items:
-                    blocks.append(Block(1 if content[0] == "=" else 2, paragraph[:]))
-                paragraph = []
-                continue
-            paragraph.append(content)
-            if items:
-                items[-1].lines.append(content)
-            continue
-        if ruler and paragraph and depth == len(items) and set(content) == {"-"}:
-            if not items:
-                blocks.append(Block(2, paragraph[:]))
-            paragraph = []
-            continue
-        del items[depth:]
-        paragraph = []
-        while marker and not ruler:
-            rest = content[marker.end() :]
-            spaces = len(rest) - len(rest.lstrip())
-            code = spaces > 4
-            width = marker.end() + (1 if code or not rest.strip() else spaces)
-            item = Block(0, [], items[-1] if items else None, indent + width)
-            blocks.append(item)
-            items.append(item)
-            empty = not rest.strip()
-            indent += width
-            content = "" if code else rest.strip()
-            ruler = RULER.match(content)
-            marker = None if ruler else MARKER.match(content)
-            opening = FENCE.match(content)
-            atx = _atx(content)
-        if not content or ruler:
-            continue
-        if opening:
-            fence, fence_items = opening[1] or opening[2], len(items)
-        elif atx:
-            if items:
-                items[-1].lines.append(atx[1])
-            else:
-                blocks.append(Block(atx[0], [atx[1]]))
-        else:
-            html = re.match(r"<h([1-6])\b[^>]*>(.*)", content, re.IGNORECASE)
-            if html and not items:
-                blocks.append(Block(int(html[1]), [html[2]]))
-            paragraph = [content]
-            if items:
-                items[-1].lines.append(content)
-    return blocks
-
-
 def _inline(text: str) -> str:
     """Markdown text without its formatting."""
-    text = re.sub(r"</?[a-zA-Z][^>]*>", "", text)
+    text = INLINE.sub(lambda m: m[1] or m[3] or m[4] or "", text)
     text = re.sub(r"!?\[([^\]]*)\](?:\([^)]*\)|\[[^\]]*\])", r"\1", text)
-    text = re.sub(r"\\(?=[^\w\s])", "", text)
     text = re.sub(r"[*_`~]", "", unescape(text))
     return " ".join(text.split())
 
 
 def _heading_versions(text: str) -> list[str]:
-    """The version (4.1) that starts each second-level heading, however it's formatted."""
+    """The version number that starts each second-level heading, however it's formatted.
+
+    A published project adopting in place can have versions outside 4.1's format, and
+    those can't be reused either.
+    """
     found = []
-    for block in _blocks(text):
+    for block in Markdown(text).blocks:
         if block.level == 2:
             version = re.match(
                 r"[\[(]*(?:(?:version|release) )?v?"
-                r"(0\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:b[1-9]\d*)?)(?![a-z\d]|[-+.][a-z\d])",
+                r"((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2,}(?:[-+.]?[a-z][a-z\d.+-]*|[-+]\d[a-z\d.+-]*)?)"
+                r"(?![a-z\d]|\.\d)",
                 block.text,
                 re.IGNORECASE,
             )
             if version:
-                found.append(version[1])
+                found.append(version[1].rstrip(".+-"))
     return found
 
 
 def _verdicts(text: str) -> list[str] | None:
     """The rule of each verdict with evidence under '## Exceptions'; None without the section."""
-    found, inside, seen = [], False, False
-    items = []
-    for block in _blocks(text):
-        if block.level:
-            if block.level <= 2:
-                inside = block.level == 2 and block.text == "Exceptions"
-                seen = seen or inside
-        elif inside:
-            items.append(block)
-    verdict = re.compile(r"(?:\[[ xX]\] )?(\d+(?:\.\d+)+) ?: ?(?:Keep|Change|Remove)\b(.*)")
+    items, inside, seen = [], False, False
+    for block in Markdown(text).blocks:
+        if not block.level:
+            items += [block] * inside
+        elif block.level <= 2:
+            inside = block.level == 2 and block.text == "Exceptions"
+            seen = seen or inside
+    words = "(?:Keep|Change|Remove)"
+    verdict = re.compile(
+        rf"(?:\[[ xX]\] )?(\d+(?:\.\d+)+) ?: ?{words}\b(?! ?(?:,|/|or\b) ?{words}\b)(.*)"
+    )
+    rules = standard_rules()
+    found = []
     for item in items:
-        match = verdict.match(item.text)
-        if match:
-            # Evidence can be in bullets below the verdict, but not in another rule's.
-            below = [i.text for i in items if i.parent is item]
-            evidence = [match[2], *(b for b in below if not re.match(r"\d+(?:\.\d+)+ ?:", b))]
-            if any(re.search(r"\w", e) for e in evidence):
+        if match := verdict.match(item.text):
+            # Evidence can be code, or bullets below the verdict, but not another rule's.
+            evidence = [match[2]]
+            for below in items:
+                other = re.match(r"(\d+(?:\.\d+)+) ?:", below.text)
+                if below.parent is item and not (other and other[1] in rules):
+                    evidence.append(below.text)
+            if item.code or any(re.search(r"\w", part) for part in evidence):
                 found.append(match[1])
     return found if seen else None
 
 
 def _image_targets(text: str) -> list[str]:
-    """The address of every image, outside comments and code blocks."""
-    text = _without_comments(text)
-    text = re.sub(r"(?ms)^[ \t>]*(`{3,}|~{3,}).*?(?:^[ \t>]*\1[`~]*[ \t]*$|\Z)", "", text)
-    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)", "", text)
+    """The address of every image, outside comments and code."""
+    text = "\n".join(Markdown(text).visible)
+    text = re.sub(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<!--.*?--!?>", "", text, flags=re.DOTALL)
     address = r"\s*(?:<([^>\n]*)>|([^\s)]+))"
     alt = r"!\[((?:[^\[\]]|\[[^\[\]]*\])*)\]"
     found = [m[2] or m[3] or "" for m in re.finditer(rf"{alt}\({address}", text)]
     named = {
         " ".join(m[1].lower().split()): m[2] or m[3]
-        for m in re.finditer(rf"(?m)^ {{0,3}}\[([^\]]+)\]:{address}", text)
+        for m in re.finditer(rf"(?m)^\[([^\]]+)\]:{address}", text)
     }
     for match in re.finditer(rf"{alt}(?:\[([^\]]*)\])?(?!\()", text):
         found.append(named.get(" ".join((match[2] or match[1]).lower().split())) or "")

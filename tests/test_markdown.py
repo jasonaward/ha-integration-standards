@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 import check_standard
 import cmarkgfm
 import pytest
+from cmarkgfm.cmark import Options
 
 LINES = [
     "",
@@ -45,6 +46,25 @@ LINES = [
     "===",
     "\ttabbed",
     "-\ttabbed",
+    "> quoted text",
+    ">",
+    "> ## quoted heading",
+    "| a | b |\n| - | - |\n| c | d |",
+    "| not a table |",
+    "<details>",
+    "</details>",
+    "<br>",
+    "<summary>More</summary>",
+    "text <br> text",
+    "<!-- comment -->",
+    "<!-- open",
+    "closed -->",
+    "text <!-- inline --> text",
+    "a `<!--` in code",
+    "`<domain>` and a <b",
+    "Keep. <https://example.com/1>",
+    "[v]: https://example.com",
+    "- 2026.12: text",
 ]
 
 
@@ -57,19 +77,24 @@ class _Page(HTMLParser):
         self.items: list[int] = []
         self.heading: int | None = None
         self.code = False
-        self.feed(cmarkgfm.github_flavored_markdown_to_html(text))
+        self.quotes = 0
+        html = cmarkgfm.github_flavored_markdown_to_html(text, Options.CMARK_OPT_UNSAFE)
+        # What a comment hides after its own block is up to the browser.
+        self.unclear = "<!--" in re.sub(r"(?s)<!--(?:(?!</|-->).)*-->", "", html)
+        if not self.unclear:
+            self.feed(html)
 
     def handle_starttag(self, tag, attrs):
         if tag == "li":
             self.items.append(len(self.found))
             self.found.append([0, ""])
-        elif re.fullmatch("h[1-6]", tag) and not self.items:
+        elif re.fullmatch("h[1-6]", tag) and not self.items and not self.quotes:
             self.heading = len(self.found)
             self.found.append([int(tag[1]), ""])
         elif tag == "pre":
             self.code = True
-        elif self.items:
-            self.found[self.items[-1]][1] += " " * (tag == "p")
+        elif tag == "blockquote":
+            self.quotes += 1
 
     def handle_endtag(self, tag):
         if tag == "li":
@@ -78,6 +103,8 @@ class _Page(HTMLParser):
             self.heading = None
         elif tag == "pre":
             self.code = False
+        elif tag == "blockquote":
+            self.quotes -= 1
 
     def handle_data(self, data):
         place = self.items[-1] if self.items else self.heading
@@ -85,12 +112,25 @@ class _Page(HTMLParser):
             self.found[place][1] += data
 
 
-def expected(text: str) -> list[tuple[int, str]]:
-    return [(k, " ".join(re.sub(r"[*_`~]", "", t).split())) for k, t in _Page(text).found]
+def _plain(text: str) -> str:
+    """Text without spaces, table borders and any formatting shown as it's written."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
+    return re.sub(r"[\[\]*_`~|:\s-]", "", text)
+
+
+def _shown(blocks) -> list[tuple[int, str]]:
+    """Blocks to compare, without the headings that have no text."""
+    plain = [(kind, _plain(text)) for kind, text in blocks]
+    return [(kind, text) for kind, text in plain if text or not kind]
+
+
+def expected(text: str) -> list[tuple[int, str]] | None:
+    page = _Page(text)
+    return None if page.unclear else _shown(page.found)
 
 
 def read(text: str) -> list[tuple[int, str]]:
-    return [(block.level, block.text) for block in check_standard._blocks(text)]
+    return _shown((block.level, block.text) for block in check_standard.Markdown(text).blocks)
 
 
 def document(rng: random.Random, most: int) -> str:
@@ -105,4 +145,5 @@ def test_the_reader_agrees_with_github(seed):
     rng = random.Random(seed)  # noqa: S311
     for _ in range(1000):
         text = document(rng, 7)
-        assert read(text) == expected(text), text
+        page = expected(text)
+        assert page is None or read(text) == page, text
