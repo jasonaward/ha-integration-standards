@@ -22,8 +22,8 @@ name something an integration imports. Nothing runs it.
 
 ## Turning them on
 
-1. Create a private repository named `maintainer` with these files, and replace the
-   example projects in `projects.json` with your own (`pypi` for a library, `expected`
+1. Create a private repository named `maintainer` with these files, and in
+   `projects.json` give your account, this repository and your own projects (`pypi` for a library, `expected`
    for anything the project is allowed beyond the defaults).
 2. Create a fine-grained token, `READ_TOKEN`, limited to the project repositories,
    read-only, and expiring within a year: Administration, Contents, Issues, Pull

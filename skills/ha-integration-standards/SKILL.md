@@ -134,7 +134,7 @@ or unrecoverable.
 
 **Exceptions (8.4)**: a must that can't be met is a row in `docs/exceptions.md`:
 `| Rule | Kind | Why it isn't met | Expected by | Approved |`. The kind is `Permanent`,
-`Temporary` or `Adopting` (betas only), and `<author>` approves it. Section 2, identity,
+`Temporary` or `Adopting` (betas only), and the maintainer approves it. Section 2, identity,
 versions, the entry being released, releases and audits, privacy, security, the license,
 `.standard-version` and `CODEOWNERS` can't be excepted.
 

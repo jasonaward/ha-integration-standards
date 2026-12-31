@@ -369,7 +369,7 @@ def test_letter_case_in_names_doesnt_matter(project):
         "github.com/Acme-Fan/ha-acme-heater",
     )
     _edit(project, manifest, '"@acme-fan"', '"@ACME-fan"')
-    assert not [e for e in _errors(project) if "(2.3)" in e or "CODEOWNERS" in e]
+    assert _errors(project) == []
 
 
 def test_commits_nobody_can_be_matched_to_warn(project):
@@ -393,6 +393,15 @@ def test_a_published_entry_isnt_judged_until_the_next_release(project):
     assert _errors(project) == []
     errors = check_standard.run(project, release=True).errors
     assert any("the first entry should be" in e for e in errors), errors
+
+
+@pytest.mark.parametrize(
+    ("answer", "value"),
+    [("owner", "acme-fan\n"), ("maintainer", "alex "), ("author", " Alex"), ("author", "")],
+)
+def test_the_template_refuses_names_with_spaces_around_them(tmp_path, answer, value):
+    with pytest.raises(ValueError, match=r"Validation error|Use a|Give a name"):
+        _make(tmp_path, {**VENDOR, answer: value})
 
 
 def test_mixed_owners_fail(project):
@@ -467,8 +476,6 @@ def test_a_correct_entry_passes(text):
         ("## [0.1.0b1] (2026-11-19, beta)\n\n- A.\n", "the first entry should be"),
         (f"{ENTRY} - Heat pumps\n\n- A.\n", "the first entry should be"),
         (f"## 0.2.0 (2027-01-10)\n\n- B.\n\n{ENTRY}\n\n- A.\n", "the first entry should be"),
-        (f"<!--\n{ENTRY}\n\n- A.\n-->\n", "inside a comment"),
-        (f"```\n{ENTRY}\n\n- A.\n```\n", "inside a code block"),
         (f"{ENTRY}\n\n- A.\n\n{ENTRY}\n\n- B.\n", "two entries"),
         (f"{ENTRY}\n", "is empty"),
         (f"{ENTRY}\n\n- \n", "is empty"),
@@ -502,6 +509,32 @@ def test_a_subsection_that_cuts_the_notes_short_warns(project):
     assert any("the release's notes stop at" in w for w in report.warnings), report.warnings
     file.write_text(f"{ENTRY}\n\n- A.\n\n## 0.0.9: fixes\n\n- B.\n", encoding="utf-8")
     assert not any("notes stop" in w for w in check_standard.run(project).warnings)
+
+
+@pytest.mark.parametrize(
+    ("before", "warns"),
+    [
+        ("<!--\n", True),
+        ("```\n", True),
+        ("<!-- note -->\n", False),
+        ("Use `<!--` for notes.\n", False),
+        ("~~~markdown\n```\n~~~\n", True),  # it only asks, so a rare miss does no harm
+    ],
+)
+def test_an_entry_that_may_be_hidden_only_warns(project, before, warns):
+    text = f"# Changelog\n\n{before}\n{ENTRY}\n\n- A.\n"
+    (project / "CHANGELOG.md").write_text(text, encoding="utf-8")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("in a comment or code" in w for w in report.warnings) is warns
+
+
+def test_the_maintainer_approves_by_account_or_name(tmp_path):
+    project = _make(tmp_path, {**VENDOR, "author": "Acme Fans", "maintainer": "alex"})
+    _bundle(project)
+    for approved in ("alex", "@Alex", "Acme Fans"):
+        _exceptions(project, f"| 6.4 | Temporary | Waiting. | 2099-01-01 | {approved} |")
+        assert _errors(project) == [], approved
 
 
 def test_no_exception_covers_the_entry_being_released(project):

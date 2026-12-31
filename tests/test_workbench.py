@@ -355,8 +355,11 @@ def test_scripts_only_use_a_workbench_of_their_own(project: Path, env, tmp_path)
         return subprocess.run(command, env=env, check=False, capture_output=True).returncode
 
     assert setup() != 0  # no address
-    _git(clone, "remote", "add", "origin", str(tmp_path / "public-project.git"), env=env)
-    assert setup() != 0  # another repository, which may be public
+    _git(clone, "remote", "add", "origin", "x", env=env)
+    # Another repository, which may be public, or a path that means another from elsewhere.
+    for other in (str(tmp_path / "public-project.git"), "settings.git", "../workbench.git"):
+        _git(clone, "remote", "set-url", "origin", other, env=env)
+        assert setup() != 0, other
     _git(clone, "remote", "set-url", "origin", str(private), env=env)
     assert setup() == 0
     assert set(_remote_branches({**env, "WORKBENCH_URL": str(private)})) == {

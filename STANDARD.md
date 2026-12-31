@@ -887,8 +887,8 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
    ```markdown
    | Rule | Kind | Why it isn't met | Expected by | Approved |
    |---|---|---|---|---|
-   | 6.4 | Adopting | The client code is still in the integration; it moves to a library in stage 3. | 2027-03-01 | <author> |
-   | 7.3.1 | Temporary | The newest beta needs a Python version CI doesn't offer yet. | 2027-02-01 | <author> |
+   | 6.4 | Adopting | The client code is still in the integration; it moves to a library in stage 3. | 2027-03-01 | <maintainer> |
+   | 7.3.1 | Temporary | The newest beta needs a Python version CI doesn't offer yet. | 2027-02-01 | <maintainer> |
    ```
 
    - **Rule** is the number of one must rule in the standard, as specific as the
@@ -910,7 +910,7 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
    - **Expected by** is the date the maintainer expects it met, which the maintainer
      chooses and may move with a new reason (the history stays in git); `Permanent` for
      that kind.
-   - **Approved** is the maintainer, never an AI coding assistant or a contributor
+   - **Approved** is the maintainer, by account or by name, never an AI coding assistant or a contributor
      alone. The check only reads the name; the approval itself is the maintainer's
      review of the pull request, which `CODEOWNERS` and the protection of `main` require
      (6.2.3).
@@ -953,8 +953,8 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
      and PyPI settings (6.2.3); deleting or rewriting history, branches or tags;
      contacting a vendor; and anything done to a real device, account or service
      (6.6.5).
-   - **Working.** Set up the workbench (its README says how) before the first commit,
-     and keep every commit and file there. Run the shared check before and after a
+   - **Working.** If the maintainer uses the workbench, set it up before the first commit
+     (its README says how). Run the shared check before and after a
      change. Name the rules a change carries out (by section number) in its pull
      request. Never mark a rule met without evidence: code, a test, a source or the
      maintainer's confirmation; for example, `discovery` is `exempt` only when the

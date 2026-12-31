@@ -609,11 +609,6 @@ def release_notes(text: str, version: str) -> tuple[str, list[str]]:
     )
     if heading is None or not _is_date(heading[1]):
         problems.append(f"the first entry should be '{wanted}', not '{lines[start].rstrip()}'")
-    before = "\n".join(lines[:start])
-    if before.rfind("<!--") > before.rfind("-->"):
-        problems.append(f"the entry for {version} is inside a comment")
-    if len(re.findall(r"(?m)^ {0,3}(?:```|~~~)", before)) % 2:
-        problems.append(f"the entry for {version} is inside a code block")
     if any(lines[i].startswith(f"## {version} (") for i in starts[1:]):
         problems.append(f"{version} has two entries")
     body = lines[start + 1 : end]
@@ -648,6 +643,11 @@ def check_changelog(p: Project, releasing: bool = False) -> None:
         return
     for problem in release_notes(text, p.version)[1]:
         p.report.error("CHANGELOG.md", problem, "4.2")
+    # A comment or code block left open above the entry would hide it from readers. This
+    # reads lines, not Markdown, so it only asks.
+    before = re.sub(r"(?<!`)`[^`\n]+`(?!`)", "", text.split(f"\n## {p.version} (", 1)[0])
+    if before.rfind("<!--") > before.rfind("-->") or before.count("\n```") % 2:
+        p.report.warn("CHANGELOG.md", f"is the entry for {p.version} in a comment or code?", "4.2")
     after = [h for h in re.findall(r"(?m)^## (.+)$", text) if h.strip() != "Unreleased"][1:2]
     if after and re.fullmatch(rf"\W*(?:{'|'.join(SUBSECTIONS)})\W*", after[0], re.IGNORECASE):
         p.report.warn(
@@ -764,6 +764,9 @@ def check_readme(p: Project) -> None:
     if p.owner:
         fill |= {"<owner>": p.owner, "<repository>": p.repo}
     body = _norm(text)
+    # GitHub ignores the case of an owner and a repository, so their links may differ in it.
+    for form in (f"{p.owner}/{p.repo}", f"owner={p.owner}&repository={p.repo}"):
+        body = re.sub(re.escape(form), form, body, flags=re.IGNORECASE)
 
     def need(section: str, index: int, label: str, alternative: str | None = None) -> None:
         report = r.warn if section == "5.7" else r.error
@@ -1227,7 +1230,10 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
             row["error"] = "a Permanent exception's expected date is 'Permanent'"
         elif kind != "Permanent" and not _is_date(expected):
             row["error"] = f"expected date '{expected}' isn't a real date, as YYYY-MM-DD"
-        elif p.author and approved != p.author:
+        elif p.author and approved.removeprefix("@").lower() not in (
+            p.author.lower(),
+            p.maintainer.lower(),
+        ):
             row["error"] = f"approved by '{approved}': only the maintainer, {p.author}, approves"
         rows.append(row)
     return rows
