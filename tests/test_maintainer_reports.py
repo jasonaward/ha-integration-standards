@@ -1,4 +1,4 @@
-"""Offline tests of the maintainer repository's reports and check-in (7.6, 7.7)."""
+"""Offline tests of the optional reports in maintainer/."""
 
 from __future__ import annotations
 
@@ -9,17 +9,23 @@ import sys
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent / "maintainer"
 spec = importlib.util.spec_from_file_location("reports", ROOT / "scripts" / "reports.py")
 reports = importlib.util.module_from_spec(spec)
 sys.modules["reports"] = reports  # dataclasses look their module up
 spec.loader.exec_module(reports)
 
+spec = importlib.util.spec_from_file_location("blog", ROOT / "scripts" / "developer_blog.py")
+developer_blog = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(developer_blog)
+
 NOW = datetime(2026, 12, 7, 12, tzinfo=UTC)
 CONFIG = reports.Config(
-    maintainer="jasonaward",
-    repository="jasonaward/maintainer",
-    projects=[{"repo": "jasonaward/ha-acme"}],
+    maintainer="acme",
+    repository="acme/maintainer",
+    projects=[{"repo": "acme/ha-acme"}],
 )
 
 
@@ -44,14 +50,6 @@ def _when(days_ago: int) -> str:
     return (NOW - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _activity(days_ago: int) -> dict[str, object]:
-    return {
-        "/users/jasonaward/events/public": [
-            {"repo": {"name": "jasonaward/ha-acme"}, "created_at": _when(days_ago)}
-        ]
-    }
-
-
 def test_project_config_is_valid():
     config = reports.Config.load(ROOT / "projects.json")
     assert config.maintainer and config.repository.endswith("/maintainer")
@@ -61,70 +59,14 @@ def test_project_config_is_valid():
 def test_exceptions_due_soon_or_past():
     text = (
         "| Rule | Kind | Why | Expected by | Approved |\n|---|---|---|---|---|\n"
-        "| 6.4 | Adopting | Library. | 2026-12-10 | Jason Ward |\n"
-        "| 6.5 | Temporary | Later. | 2027-06-01 | Jason Ward |\n"
-        "| 6.6 | Adopting | Plan. | 2026-12-01 | Jason Ward |\n"
-        "| 6.2.6 | Permanent | Never. | Permanent | Jason Ward |\n"
+        "| 6.4 | Adopting | Library. | 2026-12-10 | Alex Example |\n"
+        "| 6.5 | Temporary | Later. | 2027-06-01 | Alex Example |\n"
+        "| 6.6 | Adopting | Plan. | 2026-12-01 | Alex Example |\n"
+        "| 6.2.6 | Permanent | Never. | Permanent | Alex Example |\n"
     )
     due = reports.exceptions_due(text, date(2026, 12, 7))
     assert [d.split(" ")[0] for d in due] == ["6.4", "6.6"]
     assert "past" in due[1] and "due" in due[0]
-
-
-def test_a_recent_checkin_closes_reminders_and_notices():
-    read = Fake(
-        _activity(3)
-        | {
-            "/repos/jasonaward/ha-acme/issues": [
-                {"number": 9, "body": f"x {reports.NOTICE_MARKER}"},
-                {"number": 10, "body": "unrelated"},
-            ]
-        }
-    )
-    here = Fake({"/repos/jasonaward/maintainer/issues": [{"number": 4, "title": "r"}]})
-    notice = Fake({})
-    result = reports.checkin(read, reports.Writers(here=here, notice=notice), CONFIG, NOW)
-    assert "3 day" in result
-    assert here.writes == [("PATCH", "/repos/jasonaward/maintainer/issues/4", {"state": "closed"})]
-    assert [w[1] for w in notice.writes] == ["/repos/jasonaward/ha-acme/issues/9"]
-
-
-def test_reminders_then_a_public_notice_without_security_details():
-    for days, expect_notice in ((31, False), (46, False), (61, False), (95, True)):
-        read = Fake(_activity(days))
-        here, notice = Fake({}), Fake({})
-        reports.checkin(read, reports.Writers(here=here, notice=notice), CONFIG, NOW)
-        created = [w for w in here.writes if w[0] == "POST"]
-        assert created and created[0][2]["assignees"] == ["jasonaward"], days
-        assert bool(notice.writes) == expect_notice, days
-    body = notice.writes[0][2]["body"]
-    assert "may not be maintained" in body and "GHSA" not in body
-
-
-def test_at_180_days_the_notice_names_public_advisories():
-    read = Fake(
-        _activity(185)
-        | {
-            "/repos/jasonaward/ha-acme/dependabot/alerts": [
-                {"security_advisory": {"ghsa_id": "GHSA-aaaa-bbbb-cccc"}}
-            ]
-        }
-    )
-    notice = Fake({})
-    reports.checkin(read, reports.Writers(here=Fake({}), notice=notice), CONFIG, NOW)
-    assert "GHSA-aaaa-bbbb-cccc" in notice.writes[0][2]["body"]
-
-
-def test_a_report_closed_by_the_maintainer_is_a_checkin():
-    read = Fake(
-        {
-            "/repos/jasonaward/maintainer/issues": [
-                {"closed_by": {"login": "github-actions[bot]"}, "closed_at": _when(1)},
-                {"closed_by": {"login": "jasonaward"}, "closed_at": _when(5)},
-            ]
-        }
-    )
-    assert reports.last_checkin(read, CONFIG) == NOW - timedelta(days=5)
 
 
 def test_settings_drift_is_reported():
@@ -221,10 +163,46 @@ def test_the_token_never_leaves_githubs_api(monkeypatch):
     assert seen[1][1] is None
 
 
-def test_expiring_and_unset_tokens_are_reported(monkeypatch):
-    now = datetime(2027, 1, 1, tzinfo=UTC)
-    monkeypatch.setenv("READ_TOKEN_EXPIRES", "2027-01-20")
-    monkeypatch.setenv("NOTICE_TOKEN_EXPIRES", "2027-06-01")
-    assert reports.token_warning(now) == "- **Token**: READ_TOKEN expires in 19 days\n"
-    monkeypatch.delenv("NOTICE_TOKEN_EXPIRES")
-    assert "set the NOTICE_TOKEN_EXPIRES variable" in reports.token_warning(now)
+def test_the_reports_are_off():
+    workflow = (ROOT / ".github/workflows/reports.yml").read_text(encoding="utf-8")
+    assert "\n  # schedule:" in workflow and "\n  schedule:" not in workflow
+
+
+FEED = b"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+<item><title>Changes to the update coordinator</title>
+<link>https://developers.home-assistant.io/blog/2026/12/01/coordinator</link>
+<pubDate>Tue, 01 Dec 2026 00:00:00 GMT</pubDate>
+<content:encoded><![CDATA[<p><code>DataUpdateCoordinator</code> now</p>]]>
+</content:encoded></item>
+<item><title>Unrelated news</title>
+<link>https://developers.home-assistant.io/blog/2026/12/02/other</link>
+<pubDate>Wed, 02 Dec 2026 00:00:00 GMT</pubDate><description>Nothing here.</description></item>
+<item><title>Old coordinator news</title>
+<link>https://developers.home-assistant.io/blog/2025/01/01/old</link>
+<pubDate>Wed, 01 Jan 2025 00:00:00 GMT</pubDate>
+<description>DataUpdateCoordinator</description></item>
+</channel></rss>"""
+
+
+def test_blog_posts_that_name_an_import_are_found(tmp_path):
+    code = tmp_path / "custom_components/acme/coordinator.py"
+    code.parent.mkdir(parents=True)
+    code.write_text(
+        "from homeassistant.core import HomeAssistant, callback\n"
+        "from homeassistant.helpers.update_coordinator import DataUpdateCoordinator\n"
+    )
+    names = developer_blog.imported_names(tmp_path)
+    assert "DataUpdateCoordinator" in names
+    assert "homeassistant.helpers.update_coordinator" in names
+    assert "HomeAssistant" not in names  # too common to mean anything
+    posts = developer_blog.matching_posts(
+        developer_blog.read_feed(FEED), names, datetime(2026, 11, 28, tzinfo=UTC)
+    )
+    assert [p["title"] for p in posts] == ["Changes to the update coordinator"]
+    assert posts[0]["names"] == ["DataUpdateCoordinator"]
+
+
+def test_a_feed_with_a_document_type_is_refused():
+    with pytest.raises(ValueError):
+        developer_blog.read_feed(b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><rss/>')

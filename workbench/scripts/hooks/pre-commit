@@ -1,5 +1,5 @@
 #!/bin/sh
-# Refuse to commit secrets or private identifiers to the workbench (standard 7.8).
+# Refuse to commit secrets or private identifiers to the workbench.
 # Checks file names, and the content being added: common secret formats, and the
 # values in the private identifier list (git config workbench.identifiers, a file kept
 # outside every repository). Matches are reported by file and line, never by value.

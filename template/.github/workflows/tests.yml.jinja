@@ -4,7 +4,7 @@ on:
   push:
   pull_request:
   schedule:
-    - cron: "23 6 * * *" # daily, including the newest Home Assistant release and beta (7.5)
+    - cron: "23 6 * * *" # daily, including the newest Home Assistant release and beta (7.3)
   workflow_dispatch:
   workflow_call: # the release workflow runs these first
 
@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
       # The Python version Home Assistant requires for this job's release, from PyPI, so
-      # the tests follow Home Assistant when it moves to a newer Python (7.5.1).
+      # the tests follow Home Assistant when it moves to a newer Python (7.3.1).
       - name: Python version Home Assistant requires
         id: python
         env:

@@ -3,7 +3,12 @@
 # Usage: [WORKBENCH_IDENTIFIERS=/path/outside/repos/list] scripts/restore.sh project [branch] [path]
 # Without WORKBENCH_IDENTIFIERS, setup warns that identifiers aren't checked.
 set -eu
-url=${WORKBENCH_URL:-https://github.com/jasonaward/workbench}
+# This workbench's own address, unless told otherwise; never another repository's.
+url=${WORKBENCH_URL:-$(git -C "$(dirname "$0")" remote get-url origin 2>/dev/null || true)}
+case ${WORKBENCH_URL:+set}$url in
+  set* | */workbench | */workbench.git) ;;
+  *) echo "workbench: run this from a clone of your workbench, or set WORKBENCH_URL." >&2; exit 1 ;;
+esac
 project=$1
 branch=${2:-main}
 path=${3:-$HOME/$project}

@@ -1,17 +1,13 @@
-"""Weekly reports, the security report and the maintainer check-in (standard 7.6, 7.7).
+"""The weekly report and the security report across a maintainer's projects.
 
-Runs in the maintainer's private repository, from .github/workflows/reports.yml:
+Runs in the maintainer's private repository, from .github/workflows/reports.yml, which
+is off until it's wanted (see ../README.md):
 
 - ``weekly``: one issue, assigned to the maintainer, on how each project is keeping up.
 - ``security``: one private issue on alerts, advisories, settings and releases.
-- ``checkin``: works out when the maintainer last checked in; reminds them at 30, 45 and
-  60 days; at 90 posts a public "may not be maintained" notice in each project, and at
-  180 adds the public advisory IDs of unfixed dependency vulnerabilities; any check-in
-  clears them all.
 
-It reads the projects with READ_TOKEN (read-only), writes issues here with GITHUB_TOKEN,
-and writes the notices with NOTICE_TOKEN (issues only). It never changes a project's
-code or settings. Standard library only.
+It reads the projects with READ_TOKEN (read-only) and writes issues here with
+GITHUB_TOKEN. It never changes a project. Standard library only.
 """
 
 from __future__ import annotations
@@ -33,14 +29,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 API = "https://api.github.com"
-REMINDERS = (30, 45, 60)
-NOTICE_DAYS = 90
-ADVISORY_DAYS = 180
 DUE_SOON_DAYS = 14
-TOKEN_WARNING_DAYS = 30
-REMINDER_TITLE = "Check-in reminder"
-NOTICE_TITLE = "This project may not be maintained"
-NOTICE_MARKER = "<!-- maintainer-notice -->"
 
 
 # ----------------------------------------------------------------------------- API
@@ -92,14 +81,6 @@ class Config:
             projects=data["projects"],
             expected=data.get("expected", {}),
         )
-
-
-def _when(text: str | None) -> datetime | None:
-    return datetime.fromisoformat(text.replace("Z", "+00:00")) if text else None
-
-
-def _days(since: datetime | None, now: datetime) -> int | None:
-    return None if since is None else (now - since).days
 
 
 # -------------------------------------------------------------------------- weekly
@@ -177,7 +158,7 @@ def weekly_section(read: Fetch, project: dict, now: datetime) -> str:
 
 
 def settings_drift(read: Fetch, repo: str, expected: dict) -> list[str]:
-    """Settings that differ from what the standard expects (7.4)."""
+    """Settings that differ from what the standard expects (6.2.3)."""
     found = []
     for path, label in (
         ("collaborators", "collaborator"),
@@ -319,109 +300,6 @@ def security_section(
     return "\n".join(lines) + "\n"
 
 
-# ------------------------------------------------------------------------- checkin
-
-
-def last_checkin(read: Fetch, config: Config) -> datetime | None:
-    """The newest of: a report closed by the maintainer, or their public activity."""
-    times = []
-    closed = read(
-        "GET", f"/repos/{config.repository}/issues?state=closed&labels=report&per_page=30", None
-    )
-    for issue in closed or []:
-        if (issue.get("closed_by") or {}).get("login") == config.maintainer:
-            times.append(_when(issue["closed_at"]))
-    events = read("GET", f"/users/{config.maintainer}/events/public?per_page=100", None)
-    projects = {p["repo"] for p in config.projects}
-    for event in events or []:
-        if event.get("repo", {}).get("name") in projects:
-            times.append(_when(event["created_at"]))
-    return max((t for t in times if t), default=None)
-
-
-def notice_body(days: int, since: datetime, advisories: list[str]) -> str:
-    body = (
-        f"The maintainer hasn't been active here since {since.date().isoformat()} "
-        f"({days} days). This project may not be maintained: fixes, security fixes "
-        "included, may not come. This notice was posted automatically and closes when the "
-        "maintainer is back.\n"
-    )
-    if advisories:
-        body += (
-            "\nDependencies with known vulnerabilities that haven't been fixed here: "
-            + ", ".join(sorted(advisories))
-            + ". Consider removing the integration until they are.\n"
-        )
-    return body + f"\n{NOTICE_MARKER}\n"
-
-
-@dataclass
-class Writers:
-    here: Fetch  # issues in this repository
-    notice: Fetch  # issues in the projects
-
-
-def checkin(read: Fetch, write: Writers, config: Config, now: datetime) -> str:
-    since = last_checkin(read, config)
-    days = _days(since, now)
-    here = config.repository
-    reminders = (
-        write.here("GET", f"/repos/{here}/issues?state=open&labels=check-in&per_page=30", None)
-        or []
-    )
-    if days is None or since is None:
-        return "No activity found; nothing done."
-    if days < REMINDERS[0]:
-        for issue in reminders:
-            write.here("PATCH", f"/repos/{here}/issues/{issue['number']}", {"state": "closed"})
-        for project in config.projects:
-            for issue in _notices(read, project["repo"]):
-                write.notice(
-                    "PATCH",
-                    f"/repos/{project['repo']}/issues/{issue['number']}",
-                    {"state": "closed", "state_reason": "completed"},
-                )
-        return f"Checked in {days} day(s) ago."
-    step = max(r for r in REMINDERS if days >= r)
-    title = f"{REMINDER_TITLE}: {days} days without a check-in"
-    body = (
-        f"No check-in since {since.date().isoformat()}. Close this week's report, or do "
-        "anything in a project, to check in. At 90 days each project gets a public notice "
-        "that it may not be maintained (standard 7.7).\n"
-    )
-    if not any(issue["title"].endswith(f"{step} days without a check-in") for issue in reminders):
-        write.here(
-            "POST",
-            f"/repos/{here}/issues",
-            {
-                "title": title,
-                "body": body,
-                "labels": ["check-in"],
-                "assignees": [config.maintainer],
-            },
-        )
-    if days < NOTICE_DAYS:
-        return f"Reminded at {step} days."
-    for project in config.projects:
-        repo = project["repo"]
-        advisories = []
-        if days >= ADVISORY_DAYS:
-            alerts = read("GET", f"/repos/{repo}/dependabot/alerts?state=open&per_page=100", None)
-            advisories = [a["security_advisory"]["ghsa_id"] for a in alerts or []]
-        body = notice_body(days, since, advisories)
-        existing = _notices(read, repo)
-        if existing:
-            write.notice("PATCH", f"/repos/{repo}/issues/{existing[0]['number']}", {"body": body})
-        else:
-            write.notice("POST", f"/repos/{repo}/issues", {"title": NOTICE_TITLE, "body": body})
-    return f"Notices posted at {days} days."
-
-
-def _notices(read: Fetch, repo: str) -> list[dict]:
-    issues = read("GET", f"/repos/{repo}/issues?state=open&per_page=100", None) or []
-    return [i for i in issues if NOTICE_MARKER in (i.get("body") or "")]
-
-
 # ---------------------------------------------------------------------------- main
 
 
@@ -443,46 +321,23 @@ def post_report(write: Fetch, config: Config, kind: str, body: str, now: datetim
     )
 
 
-def token_warning(now: datetime) -> str:
-    """Tokens expiring soon (7.6.3), from the expiry dates kept as variables."""
-    lines = []
-    for name in ("READ_TOKEN_EXPIRES", "NOTICE_TOKEN_EXPIRES"):
-        value = os.environ.get(name, "")
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-            left = (date.fromisoformat(value) - now.date()).days
-            if left <= TOKEN_WARNING_DAYS:
-                lines.append(f"- **Token**: {name.removesuffix('_EXPIRES')} expires in {left} days")
-        else:
-            lines.append(f"- **Token**: set the {name} variable to the token's expiry date")
-    return "\n".join(lines) + ("\n" if lines else "")
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("step", choices=["weekly", "security", "checkin"])
+    parser.add_argument("step", choices=["weekly", "security"])
     parser.add_argument("--config", default="projects.json")
     args = parser.parse_args(argv)
     config = Config.load(Path(args.config))
     now = datetime.now(UTC)
     read = http(os.environ["READ_TOKEN"])
     here = http(os.environ["GITHUB_TOKEN"])
-    if args.step == "checkin":
-        notice = http(os.environ.get("NOTICE_TOKEN", ""))
-        print(checkin(read, Writers(here=here, notice=notice), config, now))
-        return 0
     if args.step == "weekly":
-        since = last_checkin(read, config)
-        days = _days(since, now)
-        status = "no activity found" if days is None else f"last check-in {days} day(s) ago"
-        body = f"Weekly report ({status}). Close this issue to check in.\n\n"
-        body += token_warning(now)
+        body = "Weekly report.\n\n"
         body += "\n".join(weekly_section(read, p, now) for p in config.projects)
         post_report(here, config, "Weekly report", body, now)
     else:
         pypi = http("")
         token = os.environ["READ_TOKEN"]
         body = "Security report. Private: nothing here is copied anywhere public.\n\n"
-        body += token_warning(now)
         body += "\n".join(
             security_section(read, p, now, pypi, lambda repo: verify_release(repo, token))
             for p in config.projects

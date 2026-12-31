@@ -2,7 +2,12 @@
 # Install the workbench hooks in a working copy, so every commit is pushed there.
 # Usage: [WORKBENCH_IDENTIFIERS=/path/outside/repos/list] scripts/setup.sh /path/to/project [project-name]
 set -eu
-url=${WORKBENCH_URL:-https://github.com/jasonaward/workbench}
+# This workbench's own address, unless told otherwise; never another repository's.
+url=${WORKBENCH_URL:-$(git -C "$(dirname "$0")" remote get-url origin 2>/dev/null || true)}
+case ${WORKBENCH_URL:+set}$url in
+  set* | */workbench | */workbench.git) ;;
+  *) echo "workbench: run this from a clone of your workbench, or set WORKBENCH_URL." >&2; exit 1 ;;
+esac
 repo=$(cd "$1" && git rev-parse --show-toplevel)
 project=${2:-$(basename "$repo")}
 here=$(cd "$(dirname "$0")/.." && pwd)

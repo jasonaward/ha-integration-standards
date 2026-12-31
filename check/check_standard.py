@@ -3,10 +3,11 @@
 
     python check/check_standard.py PATH_TO_PROJECT
 
-Errors are **must** rules that aren't met; warnings are _should_ rules. Exits 1 when
-there are errors. Uses only the Python standard library (3.12 or later). The standard
-text the README must contain is read from STANDARD.md next to this script, so the check
-always matches the version of the standard it comes with.
+Errors are **must** rules that certainly aren't met; warnings are _should_ rules, and
+musts it can't be sure about. Exits 1 when there are errors. Uses only the Python
+standard library (3.12 or later). The standard text the README must contain is read from
+STANDARD.md next to this script, so the check always matches the version of the standard
+it comes with.
 """
 
 from __future__ import annotations
@@ -22,14 +23,13 @@ import sys
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 STANDARD = HERE.parent / "STANDARD.md"
 RULES = STANDARD.with_name("RULES.md")
 LICENSE = HERE.parent / "LICENSE"
 
-OWNER = "jasonaward"
-AUTHOR = "Jason Ward"
 VERSION = re.compile(r"^0\.(0|[1-9]\d*)\.(0|[1-9]\d*)(b[1-9]\d*)?$")
 HA_VERSION = re.compile(r"^20\d\d\.\d{1,2}\.\d+(b0)?$")
 PINNED = re.compile(r"^[A-Za-z0-9_.\-]+(\[[A-Za-z0-9_,.\-]+\])?==[A-Za-z0-9_.+!\-]+$")
@@ -65,7 +65,8 @@ TRAILER = re.compile(
     r"^(Co-Authored-By|Signed-off-by|Claude-Session):", re.IGNORECASE | re.MULTILINE
 )
 
-# (heading pattern, required); "cloud" means required when the integration uses a service.
+# The template's README sections, in order (5.1): (heading pattern, expected). "cloud" means
+# expected when the integration uses a service.
 README_SECTIONS: list[tuple[str, bool | str]] = [
     (r"Use cases", True),
     (r"Supported devices", True),
@@ -87,7 +88,6 @@ README_SECTIONS: list[tuple[str, bool | str]] = [
     (r"Troubleshooting", True),
     (r"Removing the integration", True),
     (r"Development", True),
-    (r"Acknowledgments", False),
     (r"License and disclaimer", True),
 ]
 
@@ -99,15 +99,11 @@ REQUIRED_FILES = {
     "LICENSE": "7.1",
     "NOTICE": "7.1",
     "SECURITY.md": "6.2.1",
-    "CONTRIBUTING.md": "7.1",
-    "CODE_OF_CONDUCT.md": "7.1",
     "hacs.json": "2.4",
     ".gitignore": "6.1.5",
     ".standard-version": "8.3",
     ".github/CODEOWNERS": "7.1",
-    ".github/pull_request_template.md": "7.1",
     ".github/dependabot.yml": "6.2.2",
-    ".github/ISSUE_TEMPLATE/config.yml": "7.1",
     "requirements_test.txt": "2.6",
     "requirements_ci.txt": "2.6",
 }
@@ -134,42 +130,48 @@ REQUIRED_WORKFLOWS = {
     "standard.yml": "2.6",
     "release.yml": "4.3.1",
 }
-# Files added by later rules, with the rule each carries out, so a project adopting the
-# standard can record an exception for one (8.4).
-REQUIRED_BY_RULE = {
-    "docs/testing.md": "6.6.1",
+# Files a project should have, with the rule each carries out.
+EXPECTED_FILES = {
+    "CONTRIBUTING.md": "7.1",
+    "CODE_OF_CONDUCT.md": "7.1",
+    ".github/pull_request_template.md": "7.1",
+    ".github/ISSUE_TEMPLATE/config.yml": "7.1",
+    "docs/testing.md": "6.6.1",  # a must when the integration changes anything, for the audit
     "REVIEW.md": "6.7.2",
     ".github/workflows/scorecard.yml": "6.2.6",
-    ".github/workflows/keeping-up.yml": "7.5",
-    "scripts/keeping_up.py": "7.5",
-    "scripts/ha_python.py": "7.5.1",
+    ".github/workflows/keeping-up.yml": "7.3.2",
+    "scripts/keeping_up.py": "7.3.2",
+    "scripts/ha_python.py": "7.3.1",
 }
 # Exceptions (8.4): where they're kept, their kinds, and the rules none may cover.
 EXCEPTIONS = "docs/exceptions.md"
 EXCEPTION_KINDS = ("Permanent", "Temporary", "Adopting")
 NEVER_EXCEPTED = (
-    "2", "3.3", "4.1", "4.3.1", "4.3.4", "6.1", "6.2.1", "6.2.2", "6.2.3", "6.2.4",
+    "2", "3.3", "4.1", "4.2", "4.3.1", "4.3.3", "6.1", "6.2.1", "6.2.2", "6.2.3", "6.2.4",
     "6.2.7",
 )  # fmt: skip
 # Files no exception covers, though the rest of their rules (7.1, 8.3) can have one.
 NEVER_EXCEPTED_FILES = ("LICENSE", "NOTICE", ".standard-version", ".github/CODEOWNERS")
 # The rule at the end of each finding.
 FINDING_RULE = re.compile(r"\((\d+(?:\.\d+)*)\)$")
-# The header lines of an audit report (4.3.4).
-AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Context:", "Live test:"]
+# The header lines of an audit report (4.3.3).
+AUDIT_HEADER = ["Version:", "Standard:", "Date:", "Reviewer:", "Live test:"]
+# Headings that belong inside an entry, and cut its notes short as a "## " line (4.2).
+SUBSECTIONS = (
+    "added", "changed", "changes", "fixed", "fixes", "removed", "deprecated", "security",
+    "features", "new features", "improvements", "bug fixes", "breaking changes",
+)  # fmt: skip
 LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
-BRAND_REQUIRED = {
-    "icon.png": 256,
-    "icon@2x.png": 512,
-    "dark_icon.png": 256,
-    "dark_icon@2x.png": 512,
-}
+BRAND_ICONS = {"icon.png": 256, "icon@2x.png": 512}
 BRAND_LOGOS = {"logo.png": (128, 256), "logo@2x.png": (256, 512)}
 ALLOWED_EMAIL = re.compile(
-    r"(@(example\.(com|org|net)|[a-z0-9-]+\.example)$)|(@users\.noreply\.github\.com$)|"
-    r"(^opensource@)",
+    r"(@(example\.(com|org|net)|[a-z0-9-]+\.example)$)|(@users\.noreply\.github\.com$)",
     re.IGNORECASE,
 )
+# The maintainer's repository, from the manifest's documentation link (2.3).
+REPOSITORY = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)")
+COPYRIGHT = re.compile(r"Copyright \d{4}(?:-\d{4})? (\S.*?) and contributors")
+BADGE_HOSTS = ("img.shields.io", "badgen.net", "badge.fury.io", "codecov.io")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b")
 NOT_EMAIL_SUFFIX = (".png", ".svg", ".jpg", ".jpeg", ".webp", ".gif")
 SKIP_DIRS = {
@@ -206,10 +208,31 @@ class Project:
     manifest: dict = field(default_factory=dict)
     version: str = ""
     minimum_ha: str = ""
+    owner: str = ""  # the GitHub account, from the manifest's documentation link
+    repo: str = ""
 
     @property
-    def repo(self) -> str:
-        return "ha-" + self.domain.replace("_", "-")
+    def author(self) -> str:
+        """The name in NOTICE's copyright line (3.2)."""
+        found = COPYRIGHT.search(self.read("NOTICE") or "")
+        return found[1] if found else ""
+
+    @property
+    def public_email(self) -> str:
+        """The address the owner set aside for the public (3.3), from the template's answers."""
+        found = re.search(
+            r"(?m)^public_email:\s*[\"']?([^\s\"']+)", self.read(".copier-answers.yml") or ""
+        )
+        return found[1] if found else ""
+
+    def allows_email(self, address: str) -> bool:
+        """An example, a noreply address or the public one: opensource@, or as answered."""
+        lower = address.lower()
+        return (
+            ALLOWED_EMAIL.search(address) is not None
+            or lower.startswith("opensource@")
+            or lower == self.public_email.lower()
+        )
 
     @property
     def cloud(self) -> bool:
@@ -254,17 +277,6 @@ def _variants(text: str) -> list[str]:
     return forms
 
 
-def standard_sections() -> list[str]:
-    """Each section of the standard to audit: its numbered subsections, or the section."""
-    text = STANDARD.read_text(encoding="utf-8")
-    subsections = re.findall(r"^### (\d+\.\d+) ", text, re.MULTILINE)
-    sections = []
-    for number in re.findall(r"^## (\d+)\. ", text, re.MULTILINE):
-        inside = [s for s in subsections if s.split(".")[0] == number]
-        sections += inside or [number]
-    return sections
-
-
 def standard_rules() -> set[str]:
     """Every rule number in the standard below a whole section: subsections (6.6) and
     their numbered rules (6.6.5), and the numbered rules of a section without
@@ -284,25 +296,6 @@ def standard_rules() -> set[str]:
     return rules
 
 
-def section_rule(heading: str) -> str:
-    """The rule in 5.1 for a README section, from its heading or a pattern for it."""
-    text = STANDARD.read_text(encoding="utf-8")
-    listed = text[text.index("### 5.1 Sections") : text.index("### 5.2 ")]
-    word = heading.split(" .+")[0].split("|")[0].strip("()? ")
-    for item in re.split(r"(?m)^(?=\d+\. )", listed)[1:]:
-        if f"`## {word}" in item:
-            return "5.1." + item.split(".")[0]
-    return "5.1"
-
-
-def _section_named(number: str, report: str) -> bool:
-    """True if a line of the report starts with the section's number, as a verdict does."""
-    pattern = rf"(?m)^[\s>|#*-]*{re.escape(number)}(?:\.\d+)*(?![\d])(?!\.\d)"
-    if "." not in number:
-        pattern = rf"(?m)^[\s>|#*-]*{re.escape(number)}(?:\.\d+)*\b"
-    return re.search(pattern, report) is not None
-
-
 def standard_blocks() -> dict[str, list[str]]:
     """The standard text of each subsection of STANDARD.md, split into paragraphs."""
     text = STANDARD.read_text(encoding="utf-8")
@@ -319,15 +312,6 @@ def standard_blocks() -> dict[str, list[str]]:
             paragraphs = re.split(r"\n\s*(?:>\s*)?\n", "\n".join(lines))
             blocks.setdefault(match[1], []).extend(p for p in paragraphs if p.strip())
     return blocks
-
-
-def version_key(version: str) -> tuple[int, int, float]:
-    """Sort key for 0.MINOR.PATCH[bN]: a beta comes before its release."""
-    found = VERSION.match(version)
-    if not found:
-        return (-1, -1, -1)
-    _, minor, patch = version.split("b")[0].split(".")
-    return (int(minor), int(patch), int(found[3][1:]) if found[3] else float("inf"))
 
 
 def ha_key(version: str) -> tuple[int, int]:
@@ -412,15 +396,25 @@ def check_basics(p: Project) -> None:
     for name, rule in REQUIRED_FILES.items():
         if not p.path(name).is_file():
             r.error(name, "missing", rule)
+    for name, rule in EXPECTED_FILES.items():
+        if not p.path(name).is_file():
+            r.warn(name, "missing", rule)
     owners = p.read(".github/CODEOWNERS")
     if owners is not None:
         lines = [line.split("#")[0].split() for line in owners.splitlines()]
         lines = [line for line in lines if line]
         # The last matching line wins, so one naming nobody or somebody else opens a gap.
-        if ["*", f"@{OWNER}"] not in lines or any(line[1:] != [f"@{OWNER}"] for line in lines):
+        everyone = {name for line in lines for name in line[1:]}
+        if (
+            not any(line[0] == "*" for line in lines)
+            or any(len(line) != 2 for line in lines)
+            or len(everyone) != 1
+            or (p.owner and everyone != {f"@{p.owner}"})
+        ):
+            who = f"@{p.owner}" if p.owner else "the maintainer"
             r.error(
                 ".github/CODEOWNERS",
-                f"should make @{OWNER} the only owner of every file ('* @{OWNER}')",
+                f"should make {who} the only owner of every file ('* @<owner>')",
                 "7.1",
             )
         if p.path(".github/CODEOWNERS").stat().st_size >= 3_000_000:
@@ -443,28 +437,25 @@ def check_basics(p: Project) -> None:
         if templates.is_dir()
         else True
     ):
-        r.error(".github/ISSUE_TEMPLATE", "no bug report form", "7.1")
+        r.warn(".github/ISSUE_TEMPLATE", "no bug report form", "7.1")
     workflows = p.path(".github/workflows")
     for name, rule in REQUIRED_WORKFLOWS.items():
         if not (workflows / name).is_file():
             r.error(f".github/workflows/{name}", "missing", rule)
-    for name, rule in REQUIRED_BY_RULE.items():
-        if not p.path(name).is_file():
-            r.error(name, "missing", rule)
     scorecard = p.read(".github/workflows/scorecard.yml")
     if scorecard is not None and (
         "ossf/scorecard-action@" not in scorecard or "publish_results: true" not in scorecard
     ):
-        r.error(
+        r.warn(
             ".github/workflows/scorecard.yml",
             "should run ossf/scorecard-action and publish its results",
             "6.2.6",
         )
     if not list(p.path("docs/brand").glob("*.svg")):
-        r.error("docs/brand", "no SVG sources for the brand images", "2.5")
+        r.warn("docs/brand", "no SVG sources for the brand images", "2.5")
 
 
-def check_integration(p: Project) -> None:
+def check_integration(p: Project, repository: str = "") -> None:
     r = p.report
     components = p.path("custom_components")
     domains = (
@@ -496,15 +487,23 @@ def check_integration(p: Project) -> None:
         r.error(f"{base}/manifest.json", f"invalid JSON: {err}", "2.3")
         return
     m, where = p.manifest, f"{base}/manifest.json"
-    url = f"https://github.com/{OWNER}/{p.repo}"
     if m.get("domain") != p.domain:
         r.error(where, f"domain should be {p.domain!r}", "2.3")
-    if m.get("codeowners") != [f"@{OWNER}"]:
-        r.error(where, f'codeowners should be ["@{OWNER}"]', "2.3")
-    if m.get("documentation") != url:
-        r.error(where, f"documentation should be {url}", "2.3")
-    if m.get("issue_tracker") != f"{url}/issues":
-        r.error(where, f"issue_tracker should be {url}/issues", "2.3")
+    link = REPOSITORY.fullmatch(str(m.get("documentation", "")))
+    if link is None:
+        r.error(where, "documentation should be https://github.com/<owner>/<repository>", "2.3")
+    else:
+        p.owner, p.repo = link[1], link[2]
+        url = link[0]
+        if repository and url.lower() != f"https://github.com/{repository}".lower():
+            r.error(where, f"documentation should be this repository, {repository}", "2.3")
+        if m.get("codeowners") != [f"@{p.owner}"]:
+            r.error(where, f'codeowners should be ["@{p.owner}"]', "2.3")
+        if m.get("issue_tracker") != f"{url}/issues":
+            r.error(where, f"issue_tracker should be {url}/issues", "2.3")
+        name = "ha-" + p.domain.replace("_", "-")
+        if p.repo.lower() != name:
+            r.warn(where, f"the repository is {p.repo}, not {name}", "3.4")
     requirements = m.get("requirements")
     if not isinstance(requirements, list):
         r.error(where, "requirements should be a list (empty if none)", "2.3")
@@ -586,51 +585,72 @@ def check_hacs(p: Project) -> None:
             )
 
 
+def release_notes(text: str, version: str) -> tuple[str, list[str]]:
+    """The notes the release publishes for a version, and what's wrong with them (4.2).
+
+    The release workflow publishes exactly this, so the check and the release can't
+    disagree. It reads lines, not Markdown: the notes run from the first version's
+    heading to the next line starting "## ".
+    """
+    lines = text.replace("\r\n", "\n").split("\n")
+    starts = [i for i, line in enumerate(lines) if line.startswith("## ")]
+    starts = [i for i in starts if lines[i].rstrip() != "## Unreleased"]
+    form = "## <version> (YYYY-MM-DD)" if "b" not in version else "## <version> (YYYY-MM-DD, beta)"
+    wanted = form.replace("<version>", version)
+    if not starts:
+        return "", [f"no entry for {version}: add '{wanted}'"]
+    start = starts[0]
+    end = starts[1] if len(starts) > 1 else len(lines)
+    problems = []
+    beta = ", beta" if "b" in version else ""
+    heading = re.fullmatch(
+        rf"## {re.escape(version)} \((\d{{4}}-\d\d-\d\d){beta}\)", lines[start].rstrip()
+    )
+    if heading is None or not _is_date(heading[1]):
+        problems.append(f"the first entry should be '{wanted}', not '{lines[start].rstrip()}'")
+    before = "\n".join(lines[:start])
+    if before.rfind("<!--") > before.rfind("-->"):
+        problems.append(f"the entry for {version} is inside a comment")
+    if len(re.findall(r"(?m)^ {0,3}(?:```|~~~)", before)) % 2:
+        problems.append(f"the entry for {version} is inside a code block")
+    if any(lines[i].startswith(f"## {version} (") for i in starts[1:]):
+        problems.append(f"{version} has two entries")
+    body = lines[start + 1 : end]
+    for number, line in enumerate(body, start + 2):
+        if line.strip() and not line.startswith(("- ", "  ")):
+            problems.append(f"line {number}: the entry for {version} should have only bullets")
+            break
+        if re.match(r"\s+#{2,6}\s", line) or "<!--" in re.sub(r"`[^`]*`", "", line):
+            problems.append(f"line {number}: no headings or comments in the entry for {version}")
+            break
+    bullets = [line for line in body if line.startswith("- ")]
+    if not any(re.search(r"\w", line[2:]) for line in bullets):
+        problems.append(f"the entry for {version} is empty")
+    # An action in any form of the label, so a slip like a colon outside the bold shows.
+    actions = [bool(re.match(r"- \*\*Action needed\b", line, re.IGNORECASE)) for line in bullets]
+    if actions != sorted(actions, reverse=True):
+        problems.append("**Action needed:** bullets should come first in the entry")
+    if any(
+        action and not line.startswith("- **Action needed:** ")
+        for action, line in zip(actions, bullets, strict=True)
+    ):
+        problems.append("write '- **Action needed:** ' exactly")
+    return "\n".join(body).strip("\n") + "\n", problems
+
+
 def check_changelog(p: Project) -> None:
     text = p.read("CHANGELOG.md")
-    if text is None:
+    if text is None or not VERSION.match(p.version):
         return
-    headings = re.findall(r"^## (.+)$", text, re.MULTILINE)
-    versions = []
-    for heading in headings:
-        if heading == "Unreleased":
-            continue
-        found = re.fullmatch(r"(\S+) \((\d{4}-\d\d-\d\d)(, beta)?\)", heading)
-        if not found or not VERSION.match(found[1]):
-            p.report.error(
-                "CHANGELOG.md",
-                f"heading isn't '## <version> (YYYY-MM-DD[, beta])': {heading}",
-                "4.2",
-            )
-            continue
-        if bool(found[3]) != ("b" in found[1]):
-            p.report.error(
-                "CHANGELOG.md",
-                f"'beta' should mark exactly the beta versions: {heading}",
-                "4.2",
-            )
-        versions.append(found[1])
-    # Every version, even under a heading in the wrong format, which 4.2 may except.
-    every = re.findall(r"(?m)^## \[?v?(\d(?:[\w.+-]*\w)?)", text)
-    if len(set(every)) != len(every):
-        p.report.error("CHANGELOG.md", "a version appears twice", "4.1")
-    elif versions != sorted(versions, key=version_key, reverse=True):
-        p.report.error("CHANGELOG.md", "versions aren't newest first", "4.2")
-    for heading, body in re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL):
-        for line in body.splitlines():
-            if line.strip() and not line.startswith(("- ", "  ")):
-                p.report.error("CHANGELOG.md", f"'## {heading}' should contain only bullets", "4.2")
-                break
-        if "**Action needed:**" in body and not body.strip().startswith("- **Action needed:**"):
-            p.report.error(
-                "CHANGELOG.md",
-                f"**Action needed:** should be the first bullet in '## {heading}'",
-                "4.2",
-            )
-    if p.version and not every:
-        p.report.error("CHANGELOG.md", f"no entry for {p.version}", "4.2")
-    elif p.version and every[0] != p.version:
-        p.report.error("CHANGELOG.md", f"the newest entry should be {p.version}", "4.1")
+    for problem in release_notes(text, p.version)[1]:
+        p.report.error("CHANGELOG.md", problem, "4.2")
+    after = [h for h in re.findall(r"(?m)^## (.+)$", text) if h.strip() != "Unreleased"][1:2]
+    if after and re.fullmatch(rf"\W*(?:{'|'.join(SUBSECTIONS)})\W*", after[0], re.IGNORECASE):
+        p.report.warn(
+            "CHANGELOG.md",
+            f"the release's notes stop at '## {after[0]}': put its bullets in the entry",
+            "4.2",
+        )
 
 
 def check_quality_scale(p: Project) -> None:
@@ -658,11 +678,14 @@ def check_quality_scale(p: Project) -> None:
 
 def check_brand(p: Project) -> None:
     folder = f"custom_components/{p.domain}/brand"
-    for name, size in BRAND_REQUIRED.items():
-        path = p.path(f"{folder}/{name}")
-        if not path.is_file():
+    for name in BRAND_ICONS:
+        if not p.path(f"{folder}/{name}").is_file():
             p.report.error(f"{folder}/{name}", "missing", "2.5")
-        elif png_size(path) != (size, size):
+        if not p.path(f"{folder}/dark_{name}").is_file():
+            p.report.warn(f"{folder}/dark_{name}", "missing", "2.5")
+    for name, size in {**BRAND_ICONS, **{f"dark_{n}": s for n, s in BRAND_ICONS.items()}}.items():
+        path = p.path(f"{folder}/{name}")
+        if path.is_file() and png_size(path) != (size, size):
             p.report.error(f"{folder}/{name}", f"should be a {size}×{size} PNG", "2.5")
     for base, (low, high) in BRAND_LOGOS.items():
         for name in (base, f"dark_{base}"):
@@ -677,6 +700,23 @@ def check_brand(p: Project) -> None:
                 )
 
 
+def _images(text: str) -> list[str]:
+    """The addresses of images in Markdown, in its inline form."""
+    return re.findall(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)", text)
+
+
+def _is_other_badge(url: str) -> bool:
+    """A badge that isn't an install button or Scorecard's, by its host (5.7)."""
+    try:
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return False
+    if not host or host in ("my.home-assistant.io", "api.scorecard.dev"):
+        return False
+    return host in BADGE_HOSTS or "badge" in parts.path.lower()
+
+
 def check_readme(p: Project) -> None:
     text = p.read("README.md")
     if text is None:
@@ -689,17 +729,9 @@ def check_readme(p: Project) -> None:
     if text.splitlines()[0].strip() != title:
         r.error(where, f"first line should be '{title}'", "3.5")
 
-    intro = text.split("\n## ", 1)[0].split("\n> ", 1)[0]
+    intro = text.split("\n## ", 1)[0]
     if "api.scorecard.dev/projects/github.com/" not in intro:
-        r.error(where, "no OpenSSF Scorecard badge on the line after the title", "6.2.6")
-    intro = "\n".join(line for line in intro.splitlines() if not line.startswith("[!["))
-    if not re.search(r"\]\(https?://", intro):
-        r.error(
-            where,
-            "the introduction should link the manufacturer's or service's website",
-            "5.1.1",
-        )
-
+        r.warn(where, "no OpenSSF Scorecard badge on the line after the title", "6.2.6")
     found = re.findall(r"^## (.+?)\s*$", text, re.MULTILINE)
     positions = []
     for heading in found:
@@ -707,71 +739,30 @@ def check_readme(p: Project) -> None:
             (i for i, (pat, _) in enumerate(README_SECTIONS) if re.fullmatch(pat, heading)),
             None,
         )
-        if index is None:
-            r.warn(where, f"section not in the standard: '## {heading}'", "5.1")
-        else:
+        if index is not None:
             positions.append(index)
     if positions != sorted(positions):
-        r.error(where, "sections aren't in the standard's order", "5.1")
-    for i, (pat, required) in enumerate(README_SECTIONS):
-        needed = required is True or (required == "cloud" and p.cloud)
-        if needed and i not in positions:
-            r.error(where, f"missing section '## {pat}'", section_rule(pat))
-
-    sections = dict(re.findall(r"^## (.+?)\s*\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL))
-    subsections = {
-        "Supported devices": ["Tested", "Likely to work, not tested"],
-        "Installation": ["Marketplace or HACS", "Manual"],
-    }
-    for section, subs in subsections.items():
-        found_subs = re.findall(r"^### (.+?)\s*$", sections.get(section, ""), re.MULTILINE)
-        if found_subs[: len(subs)] != subs:
-            r.error(
-                where,
-                f"'## {section}' should start with " + ", ".join(f"'### {s}'" for s in subs),
-                section_rule(section),
-            )
-    marked = re.search(
+        r.warn(where, "sections aren't in the template's order", "5.1")
+    for i, (pat, expected) in enumerate(README_SECTIONS):
+        if i not in positions and (expected is True or (expected == "cloud" and p.cloud)):
+            rule = "5.5" if expected == "cloud" else "5.1"
+            r.warn(where, f"no '## {pat}' section: is its content elsewhere?", rule)
+    if not re.search(
         r"<!-- ha-marketplace:exclude-start -->\s*\n## Installation\n.*?"
         r"<!-- ha-marketplace:exclude-end -->\s*\n## ",
         text,
         re.DOTALL,
-    )
-    if not marked:
-        r.error(where, "'## Installation' isn't between the ha-marketplace:exclude markers", "5.7")
-    likely = re.search(
-        r"### Likely to work, not tested\n(.*?)(?=^#|\Z)",
-        sections.get("Supported devices", ""),
-        re.MULTILINE | re.DOTALL,
-    )
-    if likely and "CONTRIBUTING.md" not in likely[1]:
-        r.error(
-            where,
-            "'Likely to work, not tested' should link the reporting guide in CONTRIBUTING.md",
-            "5.3",
-        )
-    trouble = sections.get("Troubleshooting", "")
-    subs = re.findall(r"^### (.+?)\s*$", trouble, re.MULTILINE)
-    if not any(s.startswith("Symptom: ") for s in subs):
-        r.error(
-            where, "'## Troubleshooting' should describe problems as '### Symptom: ...'", "5.1.17"
-        )
-    if not subs or subs[-1] != "Reporting a problem":
-        r.error(where, "'## Troubleshooting' should end with '### Reporting a problem'", "5.1.17")
-    else:
-        last = trouble.split("### Reporting a problem", 1)[1]
-        if "CONTRIBUTING.md" not in last or "/issues" not in last:
-            r.error(
-                where,
-                "'Reporting a problem' should link the issue tracker and CONTRIBUTING.md",
-                "5.1.17",
-            )
+    ):
+        r.warn(where, "'## Installation' isn't between the ha-marketplace:exclude markers", "5.7")
 
     blocks = standard_blocks()
-    fill = {"<version>": p.version, "ha-<domain>": p.repo, "<domain>": p.domain}
+    fill = {"<domain>": p.domain}
+    if p.owner:
+        fill |= {"<owner>": p.owner, "<repository>": p.repo}
     body = _norm(text)
 
     def need(section: str, index: int, label: str, alternative: str | None = None) -> None:
+        report = r.warn if section == "5.7" else r.error
         paragraphs = blocks.get(section, [])
         if index >= len(paragraphs):
             r.error("STANDARD.md", "standard text not found", section)
@@ -780,29 +771,18 @@ def check_readme(p: Project) -> None:
             return
         if alternative and alternative in body:
             return
-        r.error(where, f"standard text ({label}) is missing or changed", section)
+        report(where, f"standard text ({label}) is missing or changed", section)
 
-    need("5.2", 0, "hobby notice")
+    # The hobby notice may be in the project's own words, so only its absence shows.
+    if "hobby" not in intro.lower():
+        r.error(where, "the notices don't say it's a hobby project", "5.2")
     if p.unofficial:
         need("5.2", 1, "unofficial notice")
-        if p.cloud:
-            notices = blocks.get("5.2", [])
-            if not any(_pattern(s, fill).search(body) for s in notices[3:5]):
-                r.error(
-                    where,
-                    "standard text (how it connects to the service) is missing",
-                    "5.2",
-                )
     need("5.2", 2, "no-warranty notice")
     if p.minimum_ha:
-        prerequisites = sections.get("Prerequisites", "")
         year_month = ".".join(p.minimum_ha.split(".")[:2])
-        if not re.search(rf"\b{re.escape(year_month)}(\.\d+)?\b", prerequisites):
-            r.error(
-                where,
-                f"'## Prerequisites' should give the minimum version, {p.minimum_ha}",
-                "2.7",
-            )
+        if not re.search(rf"\b{re.escape(year_month)}(\.\d+)?\b", text):
+            r.error(where, f"should give the minimum version, {p.minimum_ha}", "2.7")
     statement = blocks.get("5.6", [])
     if statement:
         first = statement[0]
@@ -813,7 +793,9 @@ def check_readme(p: Project) -> None:
             "how AI-assisted code",
             first,
         )
-        if not (_pattern(first, fill).search(body) or _pattern(alt_first, fill).search(body)):
+        # A project with no AI-written code leaves out the first sentence.
+        without = _norm(first).split(". ", 1)[1]
+        if not any(_pattern(form, fill).search(body) for form in (first, alt_first, without)):
             r.error(where, "standard text (how it's made) is missing or changed", "5.6")
     need("5.6", 1, "maintenance", "This integration is no longer actively maintained.")
     need("5.6", 2, "aims, not a guarantee")
@@ -824,31 +806,16 @@ def check_readme(p: Project) -> None:
         if i == len(license_paragraphs) - 1 and not p.unofficial:
             continue
         need("5.8", i, "license and disclaimer")
-    development = sections.get("Development", "")
-    if (
-        statement
-        and not _norm(development).startswith(_norm(statement[0])[:40])
-        and not _norm(development).startswith("This integration is developed with AI")
-    ):
-        r.error(where, "'## Development' should start with the how-it's-made statement", "5.6")
-
-    badges = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text)
-    others = [
-        b
-        for b in badges
-        if "my.home-assistant.io/badges" not in b
-        and "api.scorecard.dev/" not in b
-        and ("badge" in b or "shields.io" in b)
-    ]
+    others = [url for url in _images(text) if _is_other_badge(url)]
     if others:
         r.warn(where, f"badges other than the install buttons and Scorecard: {len(others)}", "5.7")
     if re.search(r"\bTODO\b", text):
-        r.warn(where, "contains TODO, which a release can't have", "4.3.4")
+        r.warn(where, "contains TODO, which a release can't have", "4.3.3")
     for name in ["README.md", "CHANGELOG.md"] + [
         f.relative_to(p.root).as_posix() for f in sorted(p.path("docs").rglob("*.md"))
     ]:
         if found := LATIN.search(p.read(name) or ""):
-            r.error(
+            r.warn(
                 name,
                 f"uses '{found[0]}' (write 'for example', 'that is' or 'and so on')",
                 "5.9",
@@ -865,8 +832,8 @@ def check_docs(p: Project) -> None:
             r.error("LICENSE", "should be the Apache License 2.0, unmodified", "7.1")
     text = p.read("NOTICE")
     if text is not None:
-        if not re.search(rf"Copyright \d{{4}}(-\d{{4}})? {AUTHOR} and contributors", text):
-            r.error("NOTICE", f"needs 'Copyright <year> {AUTHOR} and contributors'", "7.1")
+        if not p.author:
+            r.error("NOTICE", "needs 'Copyright <year> <author> and contributors'", "7.1")
         if '"AS IS"' not in text or "liab" not in text.lower():
             r.error("NOTICE", "needs the AS IS and no-liability lines", "7.1")
         if p.unofficial and "trademark" not in text.lower():
@@ -884,19 +851,11 @@ def check_docs(p: Project) -> None:
     text = p.read("CODE_OF_CONDUCT.md")
     if text is not None:
         if "Contributor Covenant 3.0" not in text:
-            r.error("CODE_OF_CONDUCT.md", "should be the Contributor Covenant 3.0", "7.1")
+            r.warn("CODE_OF_CONDUCT.md", "should be the Contributor Covenant 3.0", "7.1")
         if "[NOTE:" in text:
-            r.error(
-                "CODE_OF_CONDUCT.md",
-                "still has the Covenant's [NOTE: ...] placeholders",
-                "7.1",
-            )
-        if not re.search(r"opensource@[a-z0-9.-]+\.[a-z]{2,}", text):
-            r.error(
-                "CODE_OF_CONDUCT.md",
-                "the reporting contact should be the opensource@ address",
-                "3.3",
-            )
+            r.warn("CODE_OF_CONDUCT.md", "still has the Covenant's [NOTE: ...] placeholders", "7.1")
+        if not any(p.allows_email(m[0]) for m in EMAIL.finditer(text)):
+            r.warn("CODE_OF_CONDUCT.md", "should give the public email as its contact", "7.1")
     text = p.read("SECURITY.md")
     if (
         text is not None
@@ -907,18 +866,18 @@ def check_docs(p: Project) -> None:
     text = p.read("CONTRIBUTING.md")
     if text is not None:
         if not re.search(r"^#+ Reporting\s*$", text, re.MULTILINE):
-            r.error("CONTRIBUTING.md", "needs a Reporting section", "7.1")
+            r.warn("CONTRIBUTING.md", "needs a Reporting section", "7.1")
         if "AI" not in text:
-            r.error("CONTRIBUTING.md", "needs the policy on AI-assisted contributions", "7.1")
+            r.warn("CONTRIBUTING.md", "needs the policy on AI-assisted contributions", "7.1")
         if "Apache" not in text:
-            r.error(
+            r.warn(
                 "CONTRIBUTING.md",
                 "should say contributions are licensed under the Apache License 2.0",
                 "7.1",
             )
     text = p.read(".github/pull_request_template.md")
     if text is not None and "AI" not in text:
-        r.error(
+        r.warn(
             ".github/pull_request_template.md",
             "the checklist should ask about AI assistance",
             "7.1",
@@ -926,13 +885,13 @@ def check_docs(p: Project) -> None:
     text = p.read(".github/ISSUE_TEMPLATE/config.yml")
     if text is not None:
         if not re.search(r"^blank_issues_enabled:\s*false", text, re.MULTILINE):
-            r.error(
+            r.warn(
                 ".github/ISSUE_TEMPLATE/config.yml",
                 "blank_issues_enabled should be false",
                 "7.1",
             )
         if "security" not in text.lower():
-            r.error(
+            r.warn(
                 ".github/ISSUE_TEMPLATE/config.yml",
                 "should link private security reporting",
                 "7.1",
@@ -952,7 +911,7 @@ def check_docs(p: Project) -> None:
             for f in forms
         )
     ):
-        r.error(
+        r.warn(
             ".github/ISSUE_TEMPLATE",
             "needs a 'Variant report' form for untested variants",
             "6.8.4",
@@ -973,13 +932,10 @@ def check_dependency_audit(p: Project) -> None:
         )
     if not p.path("scripts/check_requirements.py").is_file():
         p.report.error("scripts/check_requirements.py", "missing", "6.2.4")
-    security = (p.read("README.md") or "").split("## Security and privacy", 1)[-1]
-    security = security.split("\n## ", 1)[0]
-    if "known vulnerabilities" not in security:
+    if "known vulnerabilities" not in (p.read("README.md") or ""):
         p.report.error(
             "README.md",
-            "'## Security and privacy' should say how dependencies are checked for "
-            "known vulnerabilities",
+            "should say how dependencies are checked for known vulnerabilities",
             "6.2.4",
         )
 
@@ -1024,10 +980,11 @@ def git(p: Project, *args: str) -> str | None:
         return None
 
 
-def is_maintainer(name: str, email: str) -> bool:
-    return name == AUTHOR or bool(
-        re.search(rf"\+{OWNER}@users\.noreply\.github\.com$", email, re.IGNORECASE)
-    )
+def is_maintainer(p: Project, name: str, email: str) -> bool:
+    if p.author and name == p.author:
+        return True
+    noreply = rf"(?:\d+\+)?{re.escape(p.owner)}@users\.noreply\.github\.com"
+    return bool(p.owner) and re.fullmatch(noreply, email, re.IGNORECASE) is not None
 
 
 def check_history(p: Project) -> None:
@@ -1047,65 +1004,41 @@ def check_history(p: Project) -> None:
         where = f"commit {sha[:7]}"
         people = ((author, author_email), (committer, committer_email))
         for name, email in people:
-            if name == AUTHOR and not NOREPLY.search(email):
-                p.report.error(where, f"{AUTHOR}'s commits should use the noreply address", "3.3")
-        if not is_maintainer(author, author_email):
+            if p.author and name == p.author and not NOREPLY.search(email):
+                p.report.error(where, f"{name}'s commits should use the noreply address", "3.3")
+        if not is_maintainer(p, author, author_email):
             continue
         if TRAILER.search(message):
             p.report.error(where, "the message has co-author or other trailer lines", "3.3")
         for match in EMAIL.finditer(message):
-            if not ALLOWED_EMAIL.search(match[0]):
+            if not p.allows_email(match[0]):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
 
 
 def check_release(p: Project) -> None:
-    """Only when releasing: the audit report for this version (4.3.4)."""
+    """Only when releasing: the audit report for this version (4.3.3)."""
     name = f"docs/audits/{p.version}.md"
     text = p.read(name)
     if text is None:
-        p.report.error(name, "missing: every release needs an audit report", "4.3.4")
+        p.report.error(name, "missing: every release needs an audit report", "4.3.3")
     else:
         for label in AUDIT_HEADER:
             if not re.search(rf"^{re.escape(label)} .+", text, re.MULTILINE):
-                p.report.error(name, f"no '{label}' line in the header", "4.3.4")
+                p.report.error(name, f"no '{label}' line in the header", "4.3.3")
         if not re.search(rf"^Version: {re.escape(p.version)}\s*$", text, re.MULTILINE):
-            p.report.error(name, f"doesn't say it audits {p.version}", "4.3.4")
-        missing = [
-            rule
-            for names in QUALITY_SCALE.values()
-            for rule in names
-            if not re.search(rf"(?<![\w-]){re.escape(rule)}(?![\w-])", text)
-        ]
-        if missing:
+            p.report.error(name, f"doesn't say it audits {p.version}", "4.3.3")
+    for row in exception_rows(p):
+        if row.get("kind") == "Adopting" and "b" not in p.version:
             p.report.error(
-                name, f"no verdict for {len(missing)} rule(s), such as {missing[0]}", "4.3.4"
+                EXCEPTIONS,
+                f"{p.version} is a release, which can't have Adopting exceptions: {row['rule']}",
+                "8.4",
             )
-        sections = [s for s in standard_sections() if not _section_named(s, text)]
-        if sections:
-            p.report.error(name, f"no verdict for section(s) {', '.join(sections)}", "4.3.4")
-        rows = exception_rows(p)
-        if rows:
-            part = re.split(r"^## Exceptions\s*$", text, maxsplit=1, flags=re.MULTILINE)
-            verdicts = part[1].split("\n## ", 1)[0] if len(part) == 2 else ""
-            if not verdicts:
-                p.report.error(name, "no '## Exceptions' section with a verdict on each", "4.3.4")
-            for row in rows:
-                if verdicts and not re.search(
-                    rf"(?<![\d.]){re.escape(row['rule'])}(?![\d])", verdicts
-                ):
-                    p.report.error(name, f"no verdict on the exception for {row['rule']}", "4.3.4")
-        for row in exception_rows(p):
-            if row["kind"] == "Adopting" and "b" not in p.version:
-                p.report.error(
-                    EXCEPTIONS,
-                    f"{p.version} is a release, which can't have Adopting exceptions "
-                    f"({row['rule']})",
-                    "8.4",
-                )
-    readme = p.read("README.md") or ""
-    if re.search(r"\bTODO\b", readme):
-        p.report.error("README.md", "a release can't have TODO left", "4.3.4")
+    if re.search(r"\bTODO\b", p.read("README.md") or ""):
+        p.report.error("README.md", "a release can't have TODO left", "4.3.3")
+    if re.search(r"\bTODO\b", release_notes(p.read("CHANGELOG.md") or "", p.version)[0]):
+        p.report.error("CHANGELOG.md", "the entry being released can't have TODO left", "4.3.3")
 
 
 def check_repository(p: Project, files: list[Path]) -> None:
@@ -1150,8 +1083,8 @@ def check_repository(p: Project, files: list[Path]) -> None:
     if not scheduled:
         r.warn(
             ".github/workflows/tests.yml",
-            "no scheduled run (daily, against the newest release and beta)",
-            "7.5.1",
+            "no scheduled run (at least weekly, against the newest release and beta)",
+            "7.3.1",
         )
     pins = {
         name: re.findall(
@@ -1201,7 +1134,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
             continue  # credit for adapted code may name its author's address (section 3)
         for match in EMAIL.finditer(content):
             address = match[0]
-            if address.lower().endswith(NOT_EMAIL_SUFFIX) or ALLOWED_EMAIL.search(address):
+            if address.lower().endswith(NOT_EMAIL_SUFFIX) or p.allows_email(address):
                 continue
             r.error(rel, "email address that isn't allowed by the standard", "3.3")
             break
@@ -1254,10 +1187,7 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
                 "never a whole section"
             )
         elif row["rule"] in should_rules():
-            row["error"] = (
-                "a should rule needs no exception: write the reason it's skipped in the "
-                "README or quality_scale.yaml"
-            )
+            row["error"] = "a should rule needs no exception: remove the row"
         elif kind not in EXCEPTION_KINDS:
             row["error"] = f"kind '{kind}' isn't one of {', '.join(EXCEPTION_KINDS)}"
         elif not why or not approved:
@@ -1266,8 +1196,8 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
             row["error"] = "a Permanent exception's expected date is 'Permanent'"
         elif kind != "Permanent" and not _is_date(expected):
             row["error"] = f"expected date '{expected}' isn't a real date, as YYYY-MM-DD"
-        elif approved != AUTHOR:
-            row["error"] = f"approved by '{approved}': only the maintainer, {AUTHOR}, approves"
+        elif p.author and approved != p.author:
+            row["error"] = f"approved by '{approved}': only the maintainer, {p.author}, approves"
         rows.append(row)
     return rows
 
@@ -1325,11 +1255,11 @@ def apply_exceptions(p: Project, today: date | None = None) -> None:
             )
 
 
-def run(root: Path, release: bool = False) -> Report:
+def run(root: Path, release: bool = False, repository: str = "") -> Report:
     report = Report()
     p = Project(root=root, report=report)
+    check_integration(p, repository)  # first: it finds the owner
     check_basics(p)
-    check_integration(p)
     if p.domain:
         check_hacs(p)
         check_changelog(p)
@@ -1351,11 +1281,19 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("path", nargs="?", default=".", help="the project to check")
     parser.add_argument(
-        "--release", action="store_true", help="also check what a release needs (4.3.4)"
+        "--release", action="store_true", help="also check what a release needs (4.3.3)"
+    )
+    parser.add_argument(
+        "--repository", default="", help="owner/name the project is in, to check its links (2.3)"
+    )
+    parser.add_argument(
+        "--notes", type=Path, help="with --release, write the release notes to this file (4.2)"
     )
     args = parser.parse_args(argv)
+    if args.notes and not args.release:
+        parser.error("--notes needs --release")
     root = Path(args.path).resolve()
-    report = run(root, release=args.release)
+    report = run(root, release=args.release, repository=args.repository)
     github = os.environ.get("GITHUB_ACTIONS") == "true"
     for message in report.errors:
         print(f"::error::{message}" if github else f"error: {message}")
@@ -1367,7 +1305,14 @@ def main(argv: list[str] | None = None) -> int:
         f"Standard {standard_version()}: {len(report.errors)} error(s), "
         f"{len(report.warnings)} warning(s), {len(report.notices)} excepted."
     )
-    return 1 if report.errors else 0
+    if report.errors:
+        return 1
+    if args.notes:
+        manifest = next(root.glob("custom_components/*/manifest.json"))
+        version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
+        changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        args.notes.write_text(release_notes(changelog, version)[0], encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":

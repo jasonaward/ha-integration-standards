@@ -1,5 +1,5 @@
 #!/bin/sh
-# Push the current branch to the private workbench (standard 7.8). Run by the
+# Push the current branch to the private workbench. Run by the
 # post-commit, post-rewrite (amend, rebase) and post-merge hooks. A hook can't undo a
 # commit, so a failed push is reported loudly: the commit is unconfirmed until
 # scripts/status.sh shows it in the workbench.

@@ -89,7 +89,9 @@ def _findings() -> list[tuple[str, str]]:
 
 def test_every_rule_is_listed_once():
     """A renumbering shows here, so projects' exceptions are reviewed with it (8.4)."""
-    listed, found = set(_rules_table()), check_standard.standard_rules()
+    listed = set(_rules_table())
+    # 8.1 and 8.2 describe this repository, not a project.
+    found = check_standard.standard_rules() - {"8.1", "8.2"}
     assert listed == found, f"add {sorted(found - listed)}, remove {sorted(listed - found)}"
 
 
@@ -98,7 +100,12 @@ def test_labels_are_known_and_levels_match_the_text():
     for rule, (level, how) in _rules_table().items():
         assert how <= HOW, (rule, how)
         body = re.sub(r"^\*\*[^*]+\*\*:?\s*", "", texts[rule].strip())
-        assert level == ("should" if body.startswith("_Should_") else "must"), rule
+        should = body.startswith("_Should_") or any(
+            "Every rule in this subsection is a _should_" in texts[of]
+            for of in (rule, rule.rpartition(".")[0])
+            if of in texts
+        )
+        assert level == ("should" if should else "must"), rule
         has_children = any(r.startswith(rule + ".") for r in texts)
         assert ("rules" not in how) or (how == {"rules"} and has_children), rule
 
@@ -106,24 +113,39 @@ def test_labels_are_known_and_levels_match_the_text():
 def test_the_check_reports_on_the_rules_labeled_check():
     findings = {rule for _, rule in _findings()}
     for required in (
-        "REQUIRED_BY_RULE",
+        "EXPECTED_FILES",
         "REQUIRED_FILES",
         "REQUIRED_WORKFLOWS",
         "INTEGRATION_FILES",
     ):
         findings |= set(getattr(check_standard, required).values())
-    findings |= {check_standard.section_rule(p) for p, _ in check_standard.README_SECTIONS}
-    findings |= {"5.8"}  # standard text, reported by its section
+    findings |= {"5.2", "5.5", "5.6", "5.7", "5.8"}  # reported by a variable
     labeled = check_standard.checked_rules()
     children = {r for r in labeled if any(f.startswith(r + ".") for f in findings)}
-    optional = {"5.1.10", "5.1.15", "5.1.20"}  # sections that may be left out
-    assert findings - labeled - optional == set(), "label these check"
+    assert findings - labeled == set(), "label these check"
     assert labeled - findings - children == set(), "nothing in the check reports these"
 
 
 def test_a_should_rule_is_never_an_error():
     table = _rules_table()
-    assert not [r for kind, r in _findings() if kind == "error" and table[r][0] == "should"]
+    required = {
+        rule
+        for name in ("REQUIRED_FILES", "REQUIRED_WORKFLOWS", "INTEGRATION_FILES")
+        for rule in getattr(check_standard, name).values()
+    }
+    errors = {rule for kind, rule in _findings() if kind == "error"} | required
+    assert not [rule for rule in errors if table[rule][0] == "should"]
+
+
+def test_no_rule_names_an_owner_or_author():
+    """Only the standard's own address names its owner, so anyone can use the rest."""
+    for path in _tracked(".md", ".jinja", ".yml", ".py", ".json", ".sh"):
+        name = path.relative_to(ROOT).as_posix()
+        if name.startswith("tests/") or name in ("CHANGELOG.md", ".github/CODEOWNERS"):
+            continue
+        text = path.read_text(encoding="utf-8").replace("jasonaward/ha-integration-standards", "")
+        text = text.replace("[@jasonaward](https://github.com/jasonaward)", "")
+        assert not re.search(r"jasonaward|Jason\s+Ward", text), name
 
 
 # --- References ----------------------------------------------------------------------

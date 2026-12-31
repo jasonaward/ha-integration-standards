@@ -1,4 +1,4 @@
-"""Print the Python version a Home Assistant release needs (standard 7.5.1).
+"""Print the Python version a Home Assistant release needs (standard 7.3.1).
 
 Given the packages a test job installs, works out which Home Assistant release pip will
 install (an exact pin, or the newest release, or with --pre the newest beta), reads the

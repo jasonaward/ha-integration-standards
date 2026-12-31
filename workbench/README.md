@@ -1,7 +1,8 @@
 # Workbench
 
 Private. Every project's work in progress, so that nothing exists only in one computer's
-or one AI assistant's workspace (the integration standard's 7.8). Never made public.
+or one AI assistant's workspace. Never made public. It's a tool that goes with the
+integration standard, which doesn't require it.
 
 - **Project branches**: `<project>/<branch>`, for example `ha-acme-heater/main` or
   `pyacme/wip`. Each working copy pushes here after every commit, amend, rebase and
@@ -23,6 +24,16 @@ or one AI assistant's workspace (the integration standard's 7.8). Never made pub
   missing), or set it with `git config workbench.identifiers <path>`. The hook reports
   where, never the value. It's a safety net, not the privacy check.
 
+## Working with it
+
+- **Commit as you go**: what isn't committed isn't protected.
+- **Unconfirmed work is a gap to close**, not a state to leave.
+- **AI coding assistants** install the hooks in a working copy before their first commit
+  in it, and run `scripts/status.sh` before reporting work as done: work isn't done
+  while any of it is unconfirmed or uncommitted.
+- **Nothing is published from here.** A project is published only from its own
+  repository.
+
 ## Requirements
 
 `git` and a POSIX shell with the usual tools (`awk`, `grep`, `sed`, `mktemp`): macOS and
@@ -30,11 +41,11 @@ Linux have them; on Windows, use Git Bash or WSL.
 
 ## Setting it up
 
-1. Create the private repository `jasonaward/workbench` with these files.
+1. Create a private repository named `workbench` with these files, and clone it.
 2. Turn GitHub Actions off in it: **Settings** > **Actions** > **General** > **Disable
    actions**.
-3. Run `scripts/setup.sh` on each project's working copy. To use another repository,
-   set `WORKBENCH_URL` for every script.
+3. Run `scripts/setup.sh`, from that clone, on each project's working copy. To use a
+   repository with another name, set `WORKBENCH_URL` for every script.
 
 ## Use
 

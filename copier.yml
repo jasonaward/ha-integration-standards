@@ -106,10 +106,25 @@ first_date:
   validator: >-
     {% if not (first_date | regex_search('^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$')) %}Use YYYY-MM-DD.{% endif %}
 
+owner:
+  type: str
+  help: The GitHub account or organization the repository belongs to (for example octocat)
+  validator: >-
+    {% if not (owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}Use a GitHub account name.{% endif %}
+
+author:
+  type: str
+  help: The name for copyright lines (a person or a group)
+  validator: >-
+    {% if not (author | trim) %}Give a name.{% endif %}
+
 public_email:
   type: str
-  default: opensource@jasonward.com
-  help: The public email for the code of conduct and security reports
+  help: >-
+    A public email set aside for this, for the code of conduct and security reports (for
+    example opensource@ on your own domain); it's published in the repository
+  validator: >-
+    {% if not (public_email | regex_search('^[^@ ]+@[^@ ]+[.][^@ ]+$')) %}Use an email address.{% endif %}
 
 # Worked out from the answers; not asked.
 are_trademarks:

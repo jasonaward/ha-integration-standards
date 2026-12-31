@@ -1,4 +1,4 @@
-"""The workbench scripts (7.8): every commit is pushed, secrets are refused, restores work."""
+"""The workbench scripts: every commit is pushed, secrets are refused, restores work."""
 
 from __future__ import annotations
 
@@ -339,3 +339,27 @@ def test_save_keeps_files_that_belong_to_no_project(tmp_path: Path, env: dict[st
     subprocess.run(["sh", str(clone / "scripts/save.sh"), str(note)], env=env, check=True)
     remote = Path(env["WORKBENCH_URL"])
     assert _git(remote, "show", "main:files/note.md", env=env) == "# Note\n"
+
+
+def test_scripts_only_use_a_workbench_of_their_own(project: Path, env, tmp_path) -> None:
+    """Without WORKBENCH_URL they use their clone's address, if it's a workbench's."""
+    clone = tmp_path / "clone"
+    shutil.copytree(WORKBENCH, clone)
+    _git(clone, "init", "-q", env=env)
+    private = tmp_path / "workbench.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(private)], check=True)
+    env = {k: v for k, v in env.items() if k != "WORKBENCH_URL"}
+    command = ["sh", str(clone / "scripts/setup.sh"), str(project)]
+
+    def setup() -> int:
+        return subprocess.run(command, env=env, check=False, capture_output=True).returncode
+
+    assert setup() != 0  # no address
+    _git(clone, "remote", "add", "origin", str(tmp_path / "public-project.git"), env=env)
+    assert setup() != 0  # another repository, which may be public
+    _git(clone, "remote", "set-url", "origin", str(private), env=env)
+    assert setup() == 0
+    assert set(_remote_branches({**env, "WORKBENCH_URL": str(private)})) == {
+        "ha-acme-heater/main",
+        "ha-acme-heater/wip",
+    }

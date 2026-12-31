@@ -29,7 +29,7 @@ undo** (put back as it was), or **Can't undo** (6.6).
 - **Changes that can't be undone**: TODO: each one, and whether it's tested with a test
   account or sandbox the vendor provides, or not tested and why (6.6.5).
 {%- endif %}
-- **Record**: the result goes in the audit report's `Live test:` line (4.3.4).
+- **Record**: the result goes in the audit report's `Live test:` line (4.3.3).
 {%- if iot_class != 'calculated' %}
 
 ## System health (6.6.6)
@@ -37,7 +37,7 @@ undo** (put back as it was), or **Can't undo** (6.6).
 TODO: what the integration reports on Home Assistant's System information page
 (reachability, sign-in).
 
-## Canary (6.6.10)
+## Canary (6.6.9)
 
 TODO: whether it applies (an interface the vendor doesn't document or support). If so,
 the maintainer runs the current release in their own Home Assistant and is notified of
@@ -50,12 +50,6 @@ its repair issues; list anything rarely used that's checked on a schedule, and h
 Run on demand only, never on a schedule. TODO: the warning users confirm, each change it
 makes, how it checks each one is confirmed, and how the saved state is restored,
 including after a restart partway through.{% if changes == 'irreversible' %} It never makes a change that can't be undone.{% endif %}
-
-## Live-test script (6.6.8)
-
-TODO: the script in `scripts/`, how it gets the maintainer's credentials (environment or
-keyring, never a file in the repository or CI), the steps it automates, the steps it
-asks a person to check, and where its report goes.
 {%- endif %}
 {%- if variants %}
 
@@ -72,7 +66,7 @@ asks a person to check, and where its report goes.
 {%- endif %}
 {%- endif %}
 
-## Release package (6.6.9)
+## Release package (6.6.8)
 
 TODO: the CI job that installs the built release into a clean Home Assistant, and the
 upgrade (and downgrade, where supported) from the previous release.
