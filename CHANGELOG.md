@@ -3,8 +3,8 @@
 ## 0.2.0 (2026-12-31)
 
 - **Action needed:** (template: 2.6, 2.7, 4.3.1, 6.2.2, 6.2.4, 7.1, 8.3) run
-  `copier update`, and answer its new questions: the GitHub owner, the author and the
-  public email. It brings in the workflows, `CODEOWNERS`, test tools, scripts,
+  `copier update`, and answer its new questions: the GitHub owner and maintainer, the
+  author and the public email. It brings in the workflows, `CODEOWNERS`, test tools, scripts,
   `hacs.json` keys, Dependabot settings and the pin to this version. Set the minimum
   Home Assistant version to 2026.3.1 or later. (0.1.0 was never tagged, so no project
   runs its check.)
@@ -22,8 +22,9 @@
 - **Fewer musts**: a must is for what could harm users, their data or setups, expose
   private information, or break installs and releases. Everything else is a should, which
   a project may skip without an exception. The check blocks only what it's certain of.
-- **For any owner**: no rule names a particular owner or author. The template asks for
-  them, and the check compares the project's links with the repository it runs in.
+- **For any owner**: no rule names a particular owner or author, and an organization can own
+  a project. The template asks for the names, and the check compares the project's links
+  with the repository it runs in.
 - **Home Assistant's rules first, read as written**: quality-scale claims hold against
   the rule's current text, and `exempt` only under the rule's own exception. The few
   rules written for integrations in Home Assistant itself are mapped to their

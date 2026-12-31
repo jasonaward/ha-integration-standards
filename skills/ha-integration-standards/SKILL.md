@@ -13,8 +13,8 @@ level, and how it's verified.
 
 A **must** protects users, their data and setups, private information, or installs and
 releases. A _should_ is good practice that a project may skip. _Applies when_ binds only
-projects in that situation. `<owner>`, `<author>`, `<repository>` and `<public email>`
-are the project's own.
+projects in that situation. `<owner>`, `<maintainer>`, `<author>`, `<repository>` and
+`<public email>` are the project's own.
 
 ## Working on a project
 
@@ -55,7 +55,7 @@ rule is unclear, ask, and propose clearer wording.
 - `quality_scale.yaml` lists every rule as `done`, `todo` or `exempt`, with a comment
   for the last two, and `exempt` only under the rule's own exception. Gold for a
   release; betas may have `todo`.
-- Manifest: `codeowners` `["@<owner>"]`; documentation and issue links to
+- Manifest: `codeowners` `["@<maintainer>"]`; documentation and issue links to
   `github.com/<owner>/<repository>`; requirements pinned with `==`; `loggers` naming
   their loggers.
 - `hacs.json`: `name`, `homeassistant` (the minimum), `zip_release`, `<domain>.zip` and

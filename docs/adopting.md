@@ -3,11 +3,14 @@
 A guide for an existing project that adopts the
 [standard](../STANDARD.md) step by step (8.5). It isn't part of the rules.
 
-Each stage is a pull request whose checks pass, with betas between stages if useful. The
-first adds `.standard-version`, the standard's workflow and `docs/exceptions.md`, with an
+The first stage adds `.standard-version`, the standard's workflow and `docs/exceptions.md`, with an
 `Adopting` row for each must rule that the check or a first audit finds unmet. Each row
 says why the rule isn't met yet and when the maintainer expects it. Each stage removes
 its rows.
+
+The rules that can't be excepted (8.4) fail the check until they're met, and some belong
+to later stages: tests and CI, the manifest, the quality scale and the release workflow.
+So keep the stages on one branch, and merge it once the check passes.
 
 1. **Safety**, which can't be excepted, so it comes first: the privacy check of the
    history to be published (6.1.4), private data out of logs and diagnostics (6.1.2,

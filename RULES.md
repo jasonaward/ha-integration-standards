@@ -26,7 +26,7 @@ describe this repository, not a project.
 | 2.5 | must | check, audit | Brand images |
 | 2.6 | must | check, tests, audit | Tests and checks in CI |
 | 2.7 | must | check, tests, audit | Minimum Home Assistant version |
-| 3.1 | should | audit | Owner |
+| 3.1 | should | audit | Owner and maintainer |
 | 3.2 | should | audit | Author |
 | 3.3 | must | check, audit | Email and commit identity |
 | 3.4 | should | check, audit | Repository name |
@@ -39,7 +39,7 @@ describe this repository, not a project.
 | 4.3.2 | should | audit | A broken release |
 | 4.3.3 | must | check, audit | An audit before every release |
 | 5.1 | must | check, audit | What the README covers |
-| 5.2 | must | check | Notices block |
+| 5.2 | must | check, audit | Notices block |
 | 5.3 | must | audit | Supported and unsupported devices |
 | 5.4 | must | audit | Security and privacy bullets |
 | 5.5 | should | check, audit | Load on the service |
@@ -98,7 +98,7 @@ describe this repository, not a project.
 | 7.1 | must | check, audit | Files |
 | 7.2 | should | maintainer | End of life |
 | 7.3 | must | rules | Keeping up with Home Assistant |
-| 7.3.1 | must | check, tests, audit | Daily tests |
+| 7.3.1 | must | check, tests, audit | Regular tests |
 | 7.3.2 | should | check, standard, audit | Deprecations collected |
 | 7.3.3 | should | standard, audit | Findings as issues |
 | 8.3 | must | check, standard | Changes and adoption |

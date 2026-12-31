@@ -112,6 +112,15 @@ owner:
   validator: >-
     {% if not (owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}Use a GitHub account name.{% endif %}
 
+maintainer:
+  type: str
+  default: "{{ owner }}"
+  help: >-
+    The code owner: the owner's own account, or for an organization a person or a team
+    (organization/team), since GitHub ignores an organization there
+  validator: >-
+    {% if not (maintainer | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9_.-]+)?$')) %}Use an account or organization/team, without the @.{% endif %}
+
 author:
   type: str
   help: The name for copyright lines (a person or a group)

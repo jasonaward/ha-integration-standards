@@ -92,7 +92,7 @@ they don't cover.
    adapted for GitHub as set out in section 5.
 3. **Manifest.** `manifest.json` follows Home Assistant's [manifest
    rules](https://contributors.home-assistant.io/core/integrations/manifest/), with:
-   `codeowners` `["@<owner>"]`; `documentation`
+   `codeowners` `["@<maintainer>"]`; `documentation`
    `https://github.com/<owner>/<repository>`; `issue_tracker` the same with `/issues`;
    `requirements` pinned exactly (`==`); and `loggers` naming the loggers of those
    requirements, as Home Assistant defines it.
@@ -162,7 +162,10 @@ they don't cover.
 ## 3. Identity and naming
 
 1. _Should_: **Owner**, written `<owner>` in this standard: the GitHub account or
-   organization the repository belongs to. Every link and install address uses it.
+   organization the repository belongs to. Every link and install address uses it. The
+   **maintainer**, written `<maintainer>`, is the code owner: the same account, or for an
+   organization a person or a team (`<owner>/<team>`), since GitHub ignores an
+   organization there.
 2. _Should_: **Author**, written `<author>` in this standard: the person or group named
    in copyright lines (`Copyright <year> <author> and contributors`) and package
    metadata. The same name is used throughout a project.
@@ -260,8 +263,8 @@ and an optional `## Unreleased` at the top collects changes until the next relea
 
    The report, `docs/audits/<version>.md`, is short:
 
-   - the version, the standard's version, the date, and who or what reviewed it;
-   - the live test (6.6.5): done, with the date, the result, and the commit and file
+   - lines starting `Version:`, `Standard:`, `Date:` and `Reviewer:` (who or what);
+   - a line starting `Live test:` (6.6.5): done, with the date, the result, and the commit and file
      tested, by its SHA-256 hash; not needed; or not possible, with the reason;
    - what the audit found and what was done about it;
    - every must or quality-scale rule that isn't met, and whether each exception (8.4)
@@ -280,7 +283,8 @@ The README covers what Home Assistant's documentation rules (`docs-*`, 2.1) ask 
 in addition: the notices (5.2), supported devices (5.3), security and privacy (5.4), how
 it's made (5.6), the license and disclaimer (5.8) and, for equipment that can cause
 damage or injury when misused, a safety section named after the equipment, for example
-"Heater safety".
+"Heater safety". Statements about quality, security or maintenance describe aims and
+process, not guarantees.
 
 _Should_: it uses the template's headings, in the template's order, which is Home
 Assistant's integration page structure adapted for GitHub.
@@ -411,7 +415,7 @@ well, and of evaluating it as the technology improves."
 
 If the maintainer stops maintaining a project, the second paragraph is replaced with
 "This integration is no longer actively maintained." and, if so, "Pull requests are
-still reviewed."  `SECURITY.md` then says whether security fixes will still follow. A
+still reviewed." `SECURITY.md` then says whether security fixes will still follow. A
 project retired completely follows 7.2.
 
 ### 5.7 Install buttons
@@ -466,9 +470,8 @@ capitalization; UI elements in **bold** with `>` between menu steps; "select", n
 tables; no "e.g.", "i.e.", "etc." or "etcetera". Adapted for GitHub: no Liquid tags or
 other site-only syntax, which GitHub doesn't render; and the bold leads of the notices,
 the security bullets, the license and the changelog, which stand in for the headings and
-callouts of Home Assistant's site, though its style guide keeps bold for UI elements. A
-must: statements about quality, security or maintenance describe aims and process, not
-guarantees. _Should_: every statement of fact is backed by code, a test or a source.
+callouts of Home Assistant's site, though its style guide keeps bold for UI elements. Every
+statement of fact is backed by code, a test or a source.
 
 ## 6. Beyond Home Assistant's rules
 
@@ -789,7 +792,7 @@ of a service.
 | `CONTRIBUTING.md` | _Should_. A **Reporting** section (below); how to set up, test and lint; the rules that matter most (no secrets in logs, no new dependencies without discussion, be gentle with the service, user-facing text in `translations/en.json`, a changelog line); that contributions are licensed under the Apache License 2.0. |
 | `hacs.json` | Section 2. |
 | `CODE_OF_CONDUCT.md` | _Should_. The [Contributor Covenant 3.0](https://www.contributor-covenant.org/), with `<public email>` as the reporting contact and its enforcement section written for a single maintainer, who is the community moderator. |
-| `.github/CODEOWNERS` | The maintainer as the only owner of every file, so that a change needs the maintainer's review (6.2.3). |
+| `.github/CODEOWNERS` | `<maintainer>` as the only owner of every file, so that a change needs the maintainer's review (6.2.3). |
 | `.github/pull_request_template.md` | _Should_. A short checklist: tests added or updated, a changelog line, no secrets or personal data, AI assistance disclosed, the standard followed. |
 | `.github/dependabot.yml` | Version updates for GitHub Actions and Python dependencies (section 6.2). |
 | `.github/ISSUE_TEMPLATE/` | _Should_. A bug report form (Home Assistant version, integration version, device model and firmware, what happened, diagnostics, a privacy reminder); when there can be untested variants (6.8), a "Variant report" form; and `config.yml` turning off blank issues and linking to private security reporting. |

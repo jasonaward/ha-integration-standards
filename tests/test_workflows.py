@@ -1,0 +1,136 @@
+"""The check and release workflows do what 4.3.1 and 8.1 say, step by step."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load(name: str) -> dict:
+    text = (ROOT / name).read_text(encoding="utf-8")
+    text = re.sub(r"\{% (end)?raw %\}", "", text)
+    text = text.replace("{{ _copier_conf.vcs_ref_hash }}", "0" * 40)
+    return yaml.safe_load(text)
+
+
+CHECK = _load(".github/workflows/check.yml")["jobs"]["check"]
+RELEASE = _load("template/.github/workflows/release.yml.jinja")["jobs"]
+
+
+def _step(job: dict, name: str) -> dict:
+    return next(step for step in job["steps"] if step.get("name", "").startswith(name))
+
+
+def _run(script: str, cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """Run a step's script as GitHub does."""
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+        cwd=cwd,
+        env={**os.environ, **env},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_a_release_waits_for_every_check():
+    assert set(RELEASE["release"]["needs"]) == {"standard", "tests", "validate"}
+    for job in ("standard", "tests", "validate"):
+        assert RELEASE[job]["needs"] == "version"
+    assert RELEASE["standard"]["with"]["release"] is True
+    assert "github.event.repository.default_branch" in RELEASE["version"]["if"]
+    assert RELEASE["release"]["environment"] == "release"
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    folder = tmp_path / "custom_components/acme_heater"
+    folder.mkdir(parents=True)
+    (folder / "manifest.json").write_text('{"version": "0.2.0"}')
+    for args in (
+        ["init", "-q"],
+        ["-c", "user.name=x", "-c", "user.email=x@x.test", "commit", "-qm", "x", "--allow-empty"],
+    ):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    ("tags", "version", "passes"),
+    [
+        ([], "0.2.0", True),
+        (["v0.1.9", "v0.2.0b3"], "0.2.0", True),
+        (["v0.2.0"], "0.2.0", False),
+        (["v0.10.0"], "0.2.0", False),
+        (["v0.2.1b1"], "0.2.0", False),
+        ([], "0.3.0", False),  # not the manifest's
+        ([], "0.2.0-beta", False),
+    ],
+)
+def test_only_a_newer_version_is_released(project, tags, version, passes):
+    for tag in tags:
+        subprocess.run(["git", "tag", tag], cwd=project, check=True)
+    script = _step(RELEASE["version"], "Version matches")["run"]
+    result = _run(script, project, VERSION=version)
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(("version", "beta"), [("0.2.0", False), ("0.2.0b1", True)])
+def test_a_beta_is_a_pre_release_with_the_checked_notes(project, tmp_path, version, beta):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "gh").write_text('#!/bin/sh\necho "$@"\n')
+    (tools / "gh").chmod(0o755)
+    script = _step(RELEASE["release"], "Create the tag")["run"]
+    result = _run(
+        script,
+        project,
+        VERSION=version,
+        GITHUB_REPOSITORY="o/r",
+        GITHUB_SHA="abc",
+        PATH=f"{tools}:{os.environ['PATH']}",
+    )
+    assert result.returncode == 0, result.stderr
+    assert ("--prerelease" in result.stdout) is beta
+    assert f"release create v{version} acme_heater.zip" in result.stdout
+    assert "--notes-file release-notes/notes.md" in result.stdout
+
+
+@pytest.mark.parametrize(("release", "code"), [("false", 0), ("true", 0), ("true", 1)])
+def test_the_check_step_passes_its_arguments_and_result(tmp_path, release, code):
+    script = tmp_path / ".standard/check/check_standard.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(f"import sys\nprint(sys.argv[1:])\nsys.exit({code})\n")
+    step = _step(CHECK, "Check")
+    result = _run(step["run"], tmp_path, RELEASE=release, REPOSITORY="o/r", RUNNER_TEMP="/runner")
+    assert result.returncode == code
+    assert "'--repository', 'o/r'" in result.stdout
+    assert ("'--release', '--notes', '/runner/notes.md'" in result.stdout) is (release == "true")
+
+
+def test_a_fork_isnt_compared_with_its_own_address():
+    expression = _step(CHECK, "Check")["env"]["REPOSITORY"]
+    assert expression == "${{ !github.event.repository.fork && github.repository || '' }}"
+
+
+@pytest.mark.parametrize(("new", "passes"), [("0.2.0", True), ("0.3.0", True), ("0.1.0", False)])
+def test_a_pull_request_cant_lower_the_standard_version(project, new, passes):
+    step = _step(CHECK, "A pull request")
+    assert step["if"] == "github.event_name == 'pull_request'"
+    (project / ".standard-version").write_text("0.2.0\n")
+    identity = ["-c", "user.name=x", "-c", "user.email=x@x.test"]
+    subprocess.run(["git", "add", ".standard-version"], cwd=project, check=True)
+    subprocess.run(["git", *identity, "commit", "-qm", "y"], cwd=project, check=True)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/main", "HEAD"], cwd=project, check=True
+    )
+    (project / ".standard-version").write_text(f"{new}\n")
+    result = _run(step["run"], project, BASE="main")
+    assert (result.returncode == 0) is passes, result.stdout

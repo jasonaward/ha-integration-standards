@@ -68,7 +68,7 @@ pip install copier
 copier copy gh:jasonaward/ha-integration-standards ha-<domain>
 ```
 
-Copier asks for the GitHub owner, the author's name and a public email, and about the
+Copier asks for the GitHub owner and maintainer, the author's name and a public email, and about the
 product and how it connects, and creates the repository. Then add the brand images,
 create the client library (`py<name>`, section 6.4), build the integration, and fill in
 each README section marked TODO. To bring in later changes to the template, run

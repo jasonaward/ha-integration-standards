@@ -21,7 +21,7 @@ import check_standard  # noqa: E402
 
 OWNER = "acme-fan"
 AUTHOR = "Alex Example"
-PEOPLE = {"owner": OWNER, "author": AUTHOR, "public_email": "hello@fans.example.dev"}
+PEOPLE = {"owner": OWNER, "author": AUTHOR, "public_email": "hello@fans.dev"}
 VENDOR = {
     **PEOPLE,
     "domain": "acme_heater",
@@ -143,7 +143,25 @@ def test_template_standard_version_matches():
 
 
 BREAKS = [
-    ("README.md", "Hobby project", "Project", "hobby project"),
+    (
+        "custom_components/acme_heater/manifest.json",
+        '"requirements": []',
+        '"requirements": ["a>=1"]',
+        "not pinned exactly",
+    ),
+    (
+        "custom_components/acme_heater/manifest.json",
+        '"requirements": []',
+        '"requirements": ["a==1"]',
+        "loggers of the requirements",
+    ),
+    ("NOTICE", "trademark", "name", "trademark paragraph"),
+    (
+        ".github/workflows/release.yml",
+        "release-notes",
+        "own-notes",
+        "release notes this check takes",
+    ),
     ("README.md", "used here only to say", "used to say", "unofficial notice"),
     ("README.md", "lengthy, iterative process", "quick process", "how it's made"),
     ("README.md", "even if advised", "unless advised", "5.8"),
@@ -158,7 +176,7 @@ BREAKS = [
         "custom_components/acme_heater/manifest.json",
         '"@acme-fan"',
         '"@someone"',
-        "codeowners",
+        "CODEOWNERS: should make @someone",
     ),
     (
         "custom_components/acme_heater/quality_scale.yaml",
@@ -177,12 +195,11 @@ BREAKS = [
     (
         "CONTRIBUTING.md",
         "Thanks for helping.",
-        "Write to someone@mailhost.test.",
+        "Write to someone@mailhost.dev.",
         "email address",
     ),
     ("hacs.json", '"zip_release": true', '"zip_release": false', "zip_release"),
     ("LICENSE", "Apache License", "Other License", "LICENSE"),
-    ("tests/conftest.py", "used from {DOMAIN}", "called from {DOMAIN}", "deprecated use"),
     (
         "CHANGELOG.md",
         "- **TODO**: user-facing changes",
@@ -195,7 +212,6 @@ BREAKS = [
     ("CHANGELOG.md", "- **First test release**", "First test release", "only bullets"),
     ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov", "not pinned exactly"),
     (".github/workflows/tests.yml", "pip-audit --strict", "echo --strict", "pip-audit"),
-    ("README.md", "for known vulnerabilities", "for problems", "known vulnerabilities"),
     ("hacs.json", '"hide_default_branch": true', '"hide_default_branch": false', "hide_default"),
     ("hacs.json", '"2026.3.1"', '"2025.12.0"', "2026.3.1 or later"),
     ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
@@ -249,6 +265,8 @@ def test_breaking_a_rule_fails(project, name, old, new, expected):
 
 
 SHOULDS = [
+    ("README.md", "Hobby project", "Project", "hobby project"),
+    ("README.md", "may not be permitted", "is permitted", "how it connects"),
     ("README.md", "## Use cases", "## Ideas", "no '## Use cases' section"),
     ("README.md", "## Load on Acme's service", "## Limits", "no '## Load on"),
     ("README.md", "## Development", "## Prerequisites", "aren't in the template's order"),
@@ -259,7 +277,7 @@ SHOULDS = [
     ("README.md", "<!-- ha-marketplace:exclude-start -->\n", "", "exclude markers"),
     (".github/ISSUE_TEMPLATE/config.yml", "false", "true", "blank_issues_enabled"),
     ("CODE_OF_CONDUCT.md", "Contributor Covenant 3.0", "Our rules", "Contributor Covenant"),
-    ("CODE_OF_CONDUCT.md", "hello@fans.example.dev", "us", "public email"),
+    ("CODE_OF_CONDUCT.md", "hello@fans.dev", "us", "public email"),
     ("CONTRIBUTING.md", "## Reporting", "## Reports", "Reporting section"),
 ]
 
@@ -270,6 +288,21 @@ def test_skipping_a_should_only_warns(project, name, old, new, expected):
     report = check_standard.run(project)
     assert report.errors == []
     assert any(expected in warning for warning in report.warnings), report.warnings
+
+
+@pytest.mark.parametrize(
+    ("name", "pattern", "expected"),
+    [
+        ("README.md", "(?i)vulnerabilit(y|ies)", "known vulnerabilities"),
+        ("tests/conftest.py", "autouse=True", "fail every test on a deprecated"),
+    ],
+)
+def test_wording_the_check_cant_be_sure_about_warns(project, name, pattern, expected):
+    file = project / name
+    file.write_text(re.sub(pattern, "x", file.read_text(encoding="utf-8")), encoding="utf-8")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any(expected in w for w in report.warnings), report.warnings
 
 
 def test_missing_should_files_only_warn(project):
@@ -316,6 +349,52 @@ def test_a_repository_with_another_name_only_warns(project):
     assert any("not ha-acme-heater (3.4)" in w for w in report.warnings), report.warnings
 
 
+def test_an_organization_has_a_person_or_team_as_maintainer(tmp_path):
+    for maintainer in ("alex", "acme-fan/heater-team"):
+        folder = tmp_path / maintainer.replace("/", "-")
+        project = _make(folder, {**VENDOR, "maintainer": maintainer})
+        assert _errors(project) == [], maintainer
+        owners = (project / ".github/CODEOWNERS").read_text(encoding="utf-8")
+        assert owners.endswith(f"* @{maintainer}\n")
+        _edit(project, ".github/CODEOWNERS", f"@{maintainer}", "@acme-fan")
+        assert any("CODEOWNERS" in e for e in _errors(project))
+
+
+def test_letter_case_in_names_doesnt_matter(project):
+    manifest = "custom_components/acme_heater/manifest.json"
+    _edit(
+        project,
+        manifest,
+        "github.com/acme-fan/ha-acme-heater",
+        "github.com/Acme-Fan/ha-acme-heater",
+    )
+    _edit(project, manifest, '"@acme-fan"', '"@ACME-fan"')
+    assert not [e for e in _errors(project) if "(2.3)" in e or "CODEOWNERS" in e]
+
+
+def test_commits_nobody_can_be_matched_to_warn(project):
+    def commit(name: str, email: str) -> list[str]:
+        identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
+        subprocess.run(["git", *identity, "-C", str(project), "commit", "-q", "--allow-empty",
+                        "-m", "x"], check=True)  # fmt: skip
+        return [w for w in check_standard.run(project).warnings if "whose addresses" in w]
+
+    assert not commit("Someone", "someone@mailhost.dev")  # the first commit is the maintainer's
+    shutil.rmtree(project / ".git")
+    _git(project, "init", "-q")
+    assert commit("alexx", "alex@mailhost.dev")
+
+
+def test_a_published_entry_isnt_judged_until_the_next_release(project):
+    """Its tag exists, so it can't be changed (4.1); a project may adopt after it."""
+    _edit(project, "CHANGELOG.md", "## 0.1.0b1 (2026-11-19, beta)", "## [0.1.0b1] - 2026-11-19")
+    assert any("the first entry should be" in e for e in _errors(project))
+    _git(project, "tag", "v0.1.0b1")
+    assert _errors(project) == []
+    errors = check_standard.run(project, release=True).errors
+    assert any("the first entry should be" in e for e in errors), errors
+
+
 def test_mixed_owners_fail(project):
     manifest = "custom_components/acme_heater/manifest.json"
     _edit(project, manifest, "github.com/acme-fan/ha-acme-heater/issues", "github.com/x/y/issues")
@@ -325,11 +404,13 @@ def test_mixed_owners_fail(project):
 @pytest.mark.parametrize(
     ("address", "allowed"),
     [
-        ("hello@fans.example.dev", True),
-        ("Hello@Fans.example.dev", True),
-        ("opensource@mailhost.test", True),
+        ("hello@fans.dev", True),
+        ("Hello@Fans.dev", True),
+        ("opensource@mailhost.dev", False),
+        ("someone@heater.test", True),
+        ("git@github.com", True),
         ("someone@example.com", True),
-        ("alex@mailhost.test", False),
+        ("alex@mailhost.dev", False),
     ],
 )
 def test_only_the_public_email_is_allowed(project, address, allowed):
@@ -496,7 +577,7 @@ def test_commit_trailers_fail(project):
         "commit",
         "-q",
         "-m",
-        "Change\n\nCo-Authored-By: Someone <a@mailhost.test>",
+        "Change\n\nCo-Authored-By: Someone <a@mailhost.dev>",
     )
     errors = _errors(project)
     assert any("trailer" in e for e in errors), errors
@@ -506,7 +587,7 @@ def test_commit_trailers_fail(project):
 def test_maintainer_commits_use_noreply(project):
     (project / "x.txt").write_text("x")
     subprocess.run(
-        ["git", "-c", "user.name=Alex Example", "-c", "user.email=alex@mailhost.test",
+        ["git", "-c", "user.name=Alex Example", "-c", "user.email=alex@mailhost.dev",
          "-C", str(project), "commit", "-q", "-am", "x", "--allow-empty"],
         check=True,
     )  # fmt: skip
@@ -543,6 +624,11 @@ def test_audit_report_needs_its_header(project):
         report.write_text(_audit_report().replace(label, "Other:"))
         errors = check_standard.run(project, release=True).errors
         assert any(f"'{label}'" in e for e in errors), errors
+    bullets = re.sub(
+        r"(?m)^(Version|Standard|Date|Reviewer|Live test):", r"- **\1**:", _audit_report()
+    )
+    report.write_text(bullets)
+    assert check_standard.run(project, release=True).errors == []
     report.write_text(_audit_report(version="0.1.0b0"))
     errors = check_standard.run(project, release=True).errors
     assert any("doesn't say it audits 0.1.0b1" in e for e in errors), errors
@@ -565,8 +651,8 @@ def test_bot_and_contributor_commits_keep_their_lines(project):
         ),
         (
             "A Contributor",
-            "contributor@mailhost.test",
-            "Fix y\n\nCo-authored-by: Friend <friend@mailhost.test>",
+            "contributor@mailhost.dev",
+            "Fix y\n\nCo-authored-by: Friend <friend@mailhost.dev>",
         ),
     ):
         subprocess.run(
@@ -599,7 +685,7 @@ def test_notice_may_credit_an_address(project):
         project,
         "NOTICE",
         "Alex Example and contributors",
-        "Alex Example and contributors\n\nAdapts code by A Person <person@mailhost.test>",
+        "Alex Example and contributors\n\nAdapts code by A Person <person@mailhost.dev>",
     )
     assert _errors(project) == []
 
@@ -867,7 +953,7 @@ def test_the_maintainer_owns_every_file(project, content):
 def test_this_repository_has_the_templates_owners():
     ours = (ROOT / ".github/CODEOWNERS").read_text(encoding="utf-8")
     template = (ROOT / "template/.github/CODEOWNERS.jinja").read_text(encoding="utf-8")
-    assert ours == template.replace("{{ owner }}", "jasonaward")
+    assert ours == template.replace("{{ maintainer }}", "jasonaward")
 
 
 @pytest.mark.parametrize("rule", ["7.1", "8.3"])

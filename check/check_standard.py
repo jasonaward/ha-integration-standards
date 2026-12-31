@@ -165,7 +165,9 @@ LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
 BRAND_ICONS = {"icon.png": 256, "icon@2x.png": 512}
 BRAND_LOGOS = {"logo.png": (128, 256), "logo@2x.png": (256, 512)}
 ALLOWED_EMAIL = re.compile(
-    r"(@(example\.(com|org|net)|[a-z0-9-]+\.example)$)|(@users\.noreply\.github\.com$)",
+    # Reserved for examples and tests, GitHub's noreply addresses, and git's own user.
+    r"@example\.(com|org|net)$|\.(example|test|invalid|localhost)$|"
+    r"@users\.noreply\.github\.com$|^git@",
     re.IGNORECASE,
 )
 # The maintainer's repository, from the manifest's documentation link (2.3).
@@ -209,6 +211,7 @@ class Project:
     version: str = ""
     minimum_ha: str = ""
     owner: str = ""  # the GitHub account, from the manifest's documentation link
+    maintainer: str = ""  # the code owner, from the manifest
     repo: str = ""
 
     @property
@@ -219,20 +222,14 @@ class Project:
 
     @property
     def public_email(self) -> str:
-        """The address the owner set aside for the public (3.3), from the template's answers."""
-        found = re.search(
-            r"(?m)^public_email:\s*[\"']?([^\s\"']+)", self.read(".copier-answers.yml") or ""
-        )
-        return found[1] if found else ""
+        """The address the owner set aside for the public: the one SECURITY.md gives (3.3)."""
+        found = EMAIL.search(self.read("SECURITY.md") or "")
+        return found[0] if found else ""
 
     def allows_email(self, address: str) -> bool:
-        """An example, a noreply address or the public one: opensource@, or as answered."""
+        """An example, a noreply address or the public one."""
         lower = address.lower()
-        return (
-            ALLOWED_EMAIL.search(address) is not None
-            or lower.startswith("opensource@")
-            or lower == self.public_email.lower()
-        )
+        return ALLOWED_EMAIL.search(address) is not None or lower == self.public_email.lower()
 
     @property
     def cloud(self) -> bool:
@@ -404,17 +401,17 @@ def check_basics(p: Project) -> None:
         lines = [line.split("#")[0].split() for line in owners.splitlines()]
         lines = [line for line in lines if line]
         # The last matching line wins, so one naming nobody or somebody else opens a gap.
-        everyone = {name for line in lines for name in line[1:]}
+        everyone = {name.lower() for line in lines for name in line[1:]}
         if (
             not any(line[0] == "*" for line in lines)
             or any(len(line) != 2 for line in lines)
             or len(everyone) != 1
-            or (p.owner and everyone != {f"@{p.owner}"})
+            or (p.maintainer and everyone != {f"@{p.maintainer}".lower()})
         ):
-            who = f"@{p.owner}" if p.owner else "the maintainer"
+            who = f"@{p.maintainer}" if p.maintainer else "the maintainer"
             r.error(
                 ".github/CODEOWNERS",
-                f"should make {who} the only owner of every file ('* @<owner>')",
+                f"should make {who} the only owner of every file ('* @<maintainer>')",
                 "7.1",
             )
         if p.path(".github/CODEOWNERS").stat().st_size >= 3_000_000:
@@ -489,6 +486,12 @@ def check_integration(p: Project, repository: str = "") -> None:
     m, where = p.manifest, f"{base}/manifest.json"
     if m.get("domain") != p.domain:
         r.error(where, f"domain should be {p.domain!r}", "2.3")
+    codeowners = m.get("codeowners")
+    named = codeowners[0] if isinstance(codeowners, list) and len(codeowners) == 1 else ""
+    if re.fullmatch(r"@[A-Za-z0-9-]+(/[A-Za-z0-9_.-]+)?", str(named)):
+        p.maintainer = str(named)[1:]
+    else:
+        r.error(where, 'codeowners should be ["@<maintainer>"], one account or team', "2.3")
     link = REPOSITORY.fullmatch(str(m.get("documentation", "")))
     if link is None:
         r.error(where, "documentation should be https://github.com/<owner>/<repository>", "2.3")
@@ -497,9 +500,7 @@ def check_integration(p: Project, repository: str = "") -> None:
         url = link[0]
         if repository and url.lower() != f"https://github.com/{repository}".lower():
             r.error(where, f"documentation should be this repository, {repository}", "2.3")
-        if m.get("codeowners") != [f"@{p.owner}"]:
-            r.error(where, f'codeowners should be ["@{p.owner}"]', "2.3")
-        if m.get("issue_tracker") != f"{url}/issues":
+        if str(m.get("issue_tracker")).lower() != f"{url}/issues".lower():
             r.error(where, f"issue_tracker should be {url}/issues", "2.3")
         name = "ha-" + p.domain.replace("_", "-")
         if p.repo.lower() != name:
@@ -638,9 +639,12 @@ def release_notes(text: str, version: str) -> tuple[str, list[str]]:
     return "\n".join(body).strip("\n") + "\n", problems
 
 
-def check_changelog(p: Project) -> None:
+def check_changelog(p: Project, releasing: bool = False) -> None:
     text = p.read("CHANGELOG.md")
     if text is None or not VERSION.match(p.version):
+        return
+    # Once its tag exists an entry is published, not being released, and stays as it is.
+    if not releasing and (git(p, "tag", "--list", f"v{p.version}") or "").strip():
         return
     for problem in release_notes(text, p.version)[1]:
         p.report.error("CHANGELOG.md", problem, "4.2")
@@ -775,9 +779,12 @@ def check_readme(p: Project) -> None:
 
     # The hobby notice may be in the project's own words, so only its absence shows.
     if "hobby" not in intro.lower():
-        r.error(where, "the notices don't say it's a hobby project", "5.2")
+        r.warn(where, "do the notices say it's a hobby project, offered as is?", "5.2")
     if p.unofficial:
         need("5.2", 1, "unofficial notice")
+        ways = blocks.get("5.2", [])[3:5]
+        if p.cloud and not any(_pattern(s, fill).search(body) for s in ways):
+            r.warn(where, "do the notices say how it connects to the service?", "5.2")
     need("5.2", 2, "no-warranty notice")
     if p.minimum_ha:
         year_month = ".".join(p.minimum_ha.split(".")[:2])
@@ -932,8 +939,8 @@ def check_dependency_audit(p: Project) -> None:
         )
     if not p.path("scripts/check_requirements.py").is_file():
         p.report.error("scripts/check_requirements.py", "missing", "6.2.4")
-    if "known vulnerabilities" not in (p.read("README.md") or ""):
-        p.report.error(
+    if not re.search("vulnerabilit|advisor", p.read("README.md") or "", re.IGNORECASE):
+        p.report.warn(
             "README.md",
             "should say how dependencies are checked for known vulnerabilities",
             "6.2.4",
@@ -945,13 +952,17 @@ def check_tests(p: Project) -> None:
     conftest = p.read("tests/conftest.py") or ""
     if not tests:
         p.report.error("tests", "no tests", "2.6")
-    elif not (
-        "autouse=True" in conftest and "deprecated" in conftest and "used from {DOMAIN}" in conftest
-    ):
+    elif "deprecated" not in conftest:
         p.report.error(
             "tests/conftest.py",
             "needs an autouse fixture that fails tests when Home Assistant reports a "
             "deprecated use, by its frame helper or a deprecated constant",
+            "2.6",
+        )
+    elif "autouse=True" not in conftest or "used from" not in conftest:
+        p.report.warn(
+            "tests/conftest.py",
+            "does a fixture fail every test on a deprecated use Home Assistant reports?",
             "2.6",
         )
     for name in ("requirements_test.txt", "requirements_ci.txt"):
@@ -983,8 +994,8 @@ def git(p: Project, *args: str) -> str | None:
 def is_maintainer(p: Project, name: str, email: str) -> bool:
     if p.author and name == p.author:
         return True
-    noreply = rf"(?:\d+\+)?{re.escape(p.owner)}@users\.noreply\.github\.com"
-    return bool(p.owner) and re.fullmatch(noreply, email, re.IGNORECASE) is not None
+    found = re.fullmatch(r"(?:\d+\+)?(.+)@users\.noreply\.github\.com", email, re.IGNORECASE)
+    return found is not None and found[1].lower() in (p.owner.lower(), p.maintainer.lower())
 
 
 def check_history(p: Project) -> None:
@@ -999,6 +1010,7 @@ def check_history(p: Project) -> None:
     if log is None:
         p.report.warn("git history", "not a git repository; commits weren't checked", "3.3")
         return
+    known = private = False
     for record in filter(None, (r.strip() for r in log.split("\x1e"))):
         sha, author, author_email, committer, committer_email, message = record.split("\x1f", 5)
         where = f"commit {sha[:7]}"
@@ -1006,14 +1018,30 @@ def check_history(p: Project) -> None:
         for name, email in people:
             if p.author and name == p.author and not NOREPLY.search(email):
                 p.report.error(where, f"{name}'s commits should use the noreply address", "3.3")
+        private = private or NOREPLY.search(author_email) is None
         if not is_maintainer(p, author, author_email):
             continue
+        known = True
         if TRAILER.search(message):
             p.report.error(where, "the message has co-author or other trailer lines", "3.3")
         for match in EMAIL.finditer(message):
             if not p.allows_email(match[0]):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
+    if private and not known:
+        p.report.warn(
+            "git history",
+            "no commit is by NOTICE's author or the maintainer's account, so whose addresses "
+            "these are wasn't checked",
+            "3.3",
+        )
+
+
+def _audit_line(text: str, label: str) -> str:
+    """What follows a label at the start of a line, which may be a bullet or bold."""
+    name = re.escape(label.rstrip(":"))
+    found = re.search(rf"(?m)^[ \t]*(?:[-*] )?\**{name}\**:\**[ \t]+(\S.*?)[ \t]*$", text)
+    return found[1] if found else ""
 
 
 def check_release(p: Project) -> None:
@@ -1024,9 +1052,9 @@ def check_release(p: Project) -> None:
         p.report.error(name, "missing: every release needs an audit report", "4.3.3")
     else:
         for label in AUDIT_HEADER:
-            if not re.search(rf"^{re.escape(label)} .+", text, re.MULTILINE):
+            if not _audit_line(text, label):
                 p.report.error(name, f"no '{label}' line in the header", "4.3.3")
-        if not re.search(rf"^Version: {re.escape(p.version)}\s*$", text, re.MULTILINE):
+        if _audit_line(text, "Version:").strip("`") != p.version:
             p.report.error(name, f"doesn't say it audits {p.version}", "4.3.3")
     for row in exception_rows(p):
         if row.get("kind") == "Adopting" and "b" not in p.version:
@@ -1106,6 +1134,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
             ("default_branch", "a guard to release only from the default branch"),
             ("tests.yml", "the full tests"),
             ("validate.yml", "hassfest and HACS validation"),
+            ("name: release-notes", "the release notes this check takes from the changelog"),
         ):
             if needed not in release:
                 r.error(".github/workflows/release.yml", f"doesn't run or set {why}", "4.3.1")
@@ -1136,7 +1165,9 @@ def check_repository(p: Project, files: list[Path]) -> None:
             address = match[0]
             if address.lower().endswith(NOT_EMAIL_SUFFIX) or p.allows_email(address):
                 continue
-            r.error(rel, "email address that isn't allowed by the standard", "3.3")
+            r.error(
+                rel, "an email address other than the public one, which SECURITY.md gives", "3.3"
+            )
             break
 
 
@@ -1262,7 +1293,7 @@ def run(root: Path, release: bool = False, repository: str = "") -> Report:
     check_basics(p)
     if p.domain:
         check_hacs(p)
-        check_changelog(p)
+        check_changelog(p, release)
         check_quality_scale(p)
         check_brand(p)
         check_readme(p)
