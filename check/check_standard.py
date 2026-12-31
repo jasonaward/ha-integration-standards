@@ -529,8 +529,8 @@ def check_integration(p: Project, repository: str = "") -> None:
                 "a bundled client library: it belongs in its own repository on PyPI",
                 "6.4",
             )
-    for flow in sorted(p.path(base).glob("*.py")):
-        if not re.search(r"\b(?:Config|Options)Flow\b", flow.read_text(encoding="utf-8")):
+    for flow in sorted(p.path(base).glob("*flow*.py")):
+        if not re.search(r"(?:^|_)flow(?:_|$)", flow.stem):  # not airflow.py
             continue
         if re.search(
             r"CONF_SCAN_INTERVAL|[\"']scan_interval[\"']|update_interval",
@@ -638,7 +638,8 @@ def check_changelog(p: Project, releasing: bool = False) -> None:
     if text is None or not VERSION.match(p.version):
         return
     # Once its tag exists an entry is published, not being released, and stays as it is.
-    if not releasing and (git(p, "tag", "--list", f"v{p.version}") or "").strip():
+    tags = git(p, "tag", "--list", f"v{p.version}", p.version)  # older tags may have no v
+    if not releasing and (tags or "").strip():
         return
     for problem in release_notes(text, p.version)[1]:
         p.report.error("CHANGELOG.md", problem, "4.2")
@@ -1012,37 +1013,38 @@ def check_history(p: Project) -> None:
         p.report.warn("git history", "not a git repository; commits weren't checked", "3.3")
         return
     commits = [r.strip("\n").split("\x1f", 5) for r in log.split("\x1e") if r.strip("\n")]
-    # The maintainer: the owner's or code owner's account, NOTICE's author, and any other
-    # name used with that account's noreply address.
+    # Certainly the maintainer: the owner's or code owner's account, by its noreply address
+    # or used as a name, and NOTICE's author. Anyone else is only named, to be looked at.
     accounts = {name.lower() for name in (p.owner, p.maintainer) if name}
     names = accounts | ({p.author.lower()} if p.author else set())
-    for commit in commits:
-        for name, email in (commit[1:3], commit[3:5]):
-            if noreply_account(email) in accounts:
-                names.add(name.lower())
     others = set()
     for sha, author, author_email, committer, committer_email, message in commits:
         where = f"commit {sha[:7]}"
         for name, email in ((author, author_email), (committer, committer_email)):
-            if noreply_account(email):
+            if noreply_account(email) or email.lower() == "noreply@github.com":
                 continue
             if name.lower() in names:
                 p.report.error(where, f"{name}'s commits should use the noreply address", "3.3")
-            elif email.lower() != "noreply@github.com":
+            elif not name.endswith("[bot]"):
                 others.add(name)
-        if author.lower() not in names:
+        # In anyone's commit, a line that gives the maintainer's name and another address.
+        for name, address in re.findall(r"(?m)^[\w-]+: *([^<\n]*?) *<([^>\n]+)>", message):
+            if name.lower() in names and not noreply_account(address):
+                p.report.error(where, f"the message has an email address of {name}'s", "3.3")
+        account = noreply_account(author_email)
+        if account not in accounts and (account or author.lower() not in names):
             continue
         if TRAILER.search(message):
             p.report.error(where, "the message has co-author or other trailer lines", "3.3")
         for match in EMAIL.finditer(message):
-            if not p.allows_email(match[0]):
+            # Git can make an address up from a computer's own name, such as alex@laptop.local.
+            if not p.allows_email(match[0]) or match[0].lower().endswith(".local"):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
     if others:
-        some = ", ".join(sorted(others)[:3]) + (" and others" if len(others) > 3 else "")
         p.report.warn(
             "git history",
-            f"commits by {some} show an email address: are you sure none is the maintainer?",
+            f"commits by {', '.join(sorted(others))} show an email address: is any the maintainer?",
             "3.3",
         )
 

@@ -380,20 +380,45 @@ def _commit(project: Path, name: str, email: str, message: str = "x") -> None:
     )  # fmt: skip
 
 
-@pytest.mark.parametrize("name", ["Alex Example", "alex example", "acme-fan", "Al"])
-def test_the_maintainers_other_address_is_found_under_any_of_their_names(project, name):
-    _commit(project, "Al", NOREPLY)  # a name used with the maintainer's own account
-    assert _errors(project) == []
-    _commit(project, name, "alex@mailhost.dev")
+@pytest.mark.parametrize("name", ["Alex Example", "alex example", "acme-fan"])
+@pytest.mark.parametrize("role", ["AUTHOR", "COMMITTER"])
+def test_the_maintainers_other_address_is_found(project, monkeypatch, name, role):
+    monkeypatch.setenv(f"GIT_{role}_NAME", name)
+    monkeypatch.setenv(f"GIT_{role}_EMAIL", "alex@mailhost.dev")
+    _commit(project, "GitHub", "noreply@github.com")
     assert any("should use the noreply address" in e for e in _errors(project))
+
+
+def test_a_name_that_isnt_certainly_the_maintainers_only_warns(project):
+    _commit(project, "Alex", NOREPLY)
+    _commit(
+        project, "Alex", "2+alexk@users.noreply.github.com", "x\n\nCo-authored-by: Bo <bo@b.dev>"
+    )
+    _commit(project, "Alex Example", "3+other@users.noreply.github.com", "x\n\nClaude-Session: a")
+    for name in ("Alex", "Bea", "Cy", "Di", "renovate[bot]"):
+        _commit(project, name, f"{name}@mailhost.dev")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("commits by Alex, Bea, Cy, Di show" in w for w in report.warnings), report.warnings
+
+
+def test_the_maintainers_address_in_a_contributors_commit_is_found(project):
+    message = "Fix (#4)\n\nCo-authored-by: Alex Example <alex@mailhost.dev>"
+    _commit(project, "A Contributor", "9+contrib@users.noreply.github.com", message)
+    assert any("an email address of Alex Example's" in e for e in _errors(project))
+
+
+def test_githubs_own_commits_dont_warn(project):
+    _commit(project, "GitHub", "noreply@github.com")
+    assert not any("show an email" in w for w in check_standard.run(project).warnings)
 
 
 def test_an_organizations_maintainer_is_known_by_account(tmp_path):
     project = _make(tmp_path, {**VENDOR, "author": "Acme Club", "maintainer": "jane-doe"})
     _commit(project, "Jane Doe", "2+jane-doe@users.noreply.github.com")
     assert _errors(project) == []
-    _commit(project, "Jane Doe", "jane@mailhost.dev")
-    assert any("Jane Doe's commits" in e for e in _errors(project))
+    _commit(project, "Jane Doe", "2+jane-doe@users.noreply.github.com", "x\n\nClaude-Session: a")
+    assert any("trailer lines" in e for e in _errors(project))
 
 
 def test_other_peoples_addresses_are_only_named(project):
@@ -404,16 +429,29 @@ def test_other_peoples_addresses_are_only_named(project):
     assert not any("mailhost" in w for w in report.warnings)
 
 
+def test_a_computers_own_address_in_a_message_is_found(project):
+    _commit(project, "Alex Example", NOREPLY, "x\n\nSigned-off-by: Al <al@laptop.local>")
+    assert any("has an email address" in e for e in _errors(project))
+
+
 def test_sign_offs_and_empty_messages_are_fine(project):
     _commit(project, "Alex Example", NOREPLY, f"x\n\nSigned-off-by: Alex Example <{NOREPLY}>")
     _commit(project, "Alex Example", NOREPLY, "")
     assert _errors(project) == []
 
 
-def test_only_flows_are_searched_for_a_polling_option(project):
-    module = project / "custom_components/acme_heater/airflow.py"
-    module.write_text("update_interval = 30\n")
-    assert _errors(project) == []
+@pytest.mark.parametrize(
+    ("name", "found"),
+    [
+        ("config_flow.py", True),
+        ("options_flow.py", True),
+        ("flow_steps.py", True),
+        ("airflow.py", False),
+    ],
+)
+def test_only_flows_are_searched_for_a_polling_option(project, name, found):
+    (project / "custom_components/acme_heater" / name).write_text("update_interval = 30\n")
+    assert any("appropriate-polling" in e for e in _errors(project)) is found
 
 
 def test_an_example_in_the_security_policy_isnt_the_public_email(project):
@@ -431,11 +469,12 @@ def test_an_audit_report_may_say_more_about_its_version(project, named):
     assert check_standard.run(project, release=True).errors == []
 
 
-def test_a_published_entry_isnt_judged_until_the_next_release(project):
+@pytest.mark.parametrize("tag", ["v0.1.0b1", "0.1.0b1"])
+def test_a_published_entry_isnt_judged_until_the_next_release(project, tag):
     """Its tag exists, so it can't be changed (4.1); a project may adopt after it."""
     _edit(project, "CHANGELOG.md", "## 0.1.0b1 (2026-11-19, beta)", "## [0.1.0b1] - 2026-11-19")
     assert any("the first entry should be" in e for e in _errors(project))
-    _git(project, "tag", "v0.1.0b1")
+    _git(project, "tag", tag)
     assert _errors(project) == []
     errors = check_standard.run(project, release=True).errors
     assert any("the first entry should be" in e for e in errors), errors
@@ -465,6 +504,8 @@ def test_mixed_owners_fail(project):
         ("someone@heater.test", True),
         ("git@github.com", True),
         ("root@homeassistant.local", True),
+        ("root@camera.lan", True),
+        ("root@nas.home.arpa", True),
         ("someone@example.com", True),
         ("alex@mailhost.dev", False),
     ],

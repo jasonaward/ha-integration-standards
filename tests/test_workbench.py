@@ -374,6 +374,7 @@ def test_scripts_only_use_a_workbench_of_their_own(project: Path, env, tmp_path)
     [
         ("https://github.com/me/workbench", True),
         ("https://github.com/me/workbench.git", True),
+        ("https://github.com/me/workbench/", True),
         ("git@github.com:me/workbench.git", True),
         ("github-work:me/workbench.git", True),
         ("https://github.com/me/project", False),
