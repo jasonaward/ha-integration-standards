@@ -36,7 +36,7 @@ jobs:
           domain=$(basename custom_components/*/)
           manifest=$(jq -r .version "custom_components/$domain/manifest.json")
           test "$manifest" = "$VERSION" || { echo "manifest.json is $manifest, not $VERSION"; exit 1; }
-          git tag --list 'v*' | python3 -c '
+          git tag --list | python3 -c '
           import re, sys
           def key(v):
               m = re.fullmatch(r"v?0\.(\d+)\.(\d+)(?:b(\d+))?", v.strip())

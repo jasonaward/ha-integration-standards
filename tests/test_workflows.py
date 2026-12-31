@@ -68,6 +68,8 @@ def project(tmp_path: Path) -> Path:
         ([], "0.2.0", True),
         (["v0.1.9", "v0.2.0b3"], "0.2.0", True),
         (["v0.2.0"], "0.2.0", False),
+        (["0.9.0"], "0.2.0", False),  # a tag from before the standard, without the v
+        (["nightly", "v1"], "0.2.0", True),
         (["v0.10.0"], "0.2.0", False),
         (["v0.2.1b1"], "0.2.0", False),
         ([], "0.3.0", False),  # not the manifest's
@@ -113,6 +115,18 @@ def test_the_check_step_passes_its_arguments_and_result(tmp_path, release, code)
     assert result.returncode == code
     assert "'--repository', 'o/r'" in result.stdout
     assert ("'--release', '--notes', '/runner/notes.md'" in result.stdout) is (release == "true")
+
+
+def test_the_checkouts_bring_what_the_steps_read():
+    project, standard = CHECK["steps"][:2]
+    assert project["with"]["fetch-depth"] == 0  # every commit, and the base branch
+    assert standard["with"]["repository"] == "${{ job.workflow_repository }}"
+    assert standard["with"]["ref"] == "${{ job.workflow_sha }}"
+    assert RELEASE["version"]["steps"][0]["with"]["fetch-depth"] == 0  # every tag
+    upload = _step(CHECK, "Release notes")
+    assert upload["if"] == "inputs.release" and upload["uses"].startswith(
+        "actions/upload-artifact@"
+    )
 
 
 def test_a_fork_isnt_compared_with_its_own_address():

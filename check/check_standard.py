@@ -60,10 +60,7 @@ QUALITY_SCALE = {
     "platinum": ["async-dependency", "inject-websession", "strict-typing"],
 }  # fmt: skip
 
-NOREPLY = re.compile(r"@users\.noreply\.github\.com$", re.IGNORECASE)
-TRAILER = re.compile(
-    r"^(Co-Authored-By|Signed-off-by|Claude-Session):", re.IGNORECASE | re.MULTILINE
-)
+TRAILER = re.compile(r"^(Co-Authored-By|Claude-Session):", re.IGNORECASE | re.MULTILINE)
 
 # The template's README sections, in order (5.1): (heading pattern, expected). "cloud" means
 # expected when the integration uses a service.
@@ -165,8 +162,8 @@ LATIN = re.compile(r"\b(e\.g\.|i\.e\.|etc\.|etcetera)", re.IGNORECASE)
 BRAND_ICONS = {"icon.png": 256, "icon@2x.png": 512}
 BRAND_LOGOS = {"logo.png": (128, 256), "logo@2x.png": (256, 512)}
 ALLOWED_EMAIL = re.compile(
-    # Reserved for examples and tests, GitHub's noreply addresses, and git's own user.
-    r"@example\.(com|org|net)$|\.(example|test|invalid|localhost)$|"
+    # Reserved for examples, tests and home networks; GitHub's noreply addresses; git's user.
+    r"@example\.(com|org|net)$|\.(example|test|invalid|localhost|local|lan|internal|home\.arpa)$|"
     r"@users\.noreply\.github\.com$|^git@",
     re.IGNORECASE,
 )
@@ -223,8 +220,8 @@ class Project:
     @property
     def public_email(self) -> str:
         """The address the owner set aside for the public: the one SECURITY.md gives (3.3)."""
-        found = EMAIL.search(self.read("SECURITY.md") or "")
-        return found[0] if found else ""
+        found = (m[0] for m in EMAIL.finditer(self.read("SECURITY.md") or ""))
+        return next((address for address in found if not ALLOWED_EMAIL.search(address)), "")
 
     def allows_email(self, address: str) -> bool:
         """An example, a noreply address or the public one."""
@@ -532,7 +529,9 @@ def check_integration(p: Project, repository: str = "") -> None:
                 "a bundled client library: it belongs in its own repository on PyPI",
                 "6.4",
             )
-    for flow in sorted(p.path(base).glob("*flow*.py")):
+    for flow in sorted(p.path(base).glob("*.py")):
+        if not re.search(r"\b(?:Config|Options)Flow\b", flow.read_text(encoding="utf-8")):
+            continue
         if re.search(
             r"CONF_SCAN_INTERVAL|[\"']scan_interval[\"']|update_interval",
             flow.read_text(encoding="utf-8"),
@@ -994,11 +993,10 @@ def git(p: Project, *args: str) -> str | None:
         return None
 
 
-def is_maintainer(p: Project, name: str, email: str) -> bool:
-    if p.author and name == p.author:
-        return True
+def noreply_account(email: str) -> str:
+    """The account in a GitHub noreply address, or "" for any other address."""
     found = re.fullmatch(r"(?:\d+\+)?(.+)@users\.noreply\.github\.com", email, re.IGNORECASE)
-    return found is not None and found[1].lower() in (p.owner.lower(), p.maintainer.lower())
+    return found[1].lower() if found else ""
 
 
 def check_history(p: Project) -> None:
@@ -1013,29 +1011,38 @@ def check_history(p: Project) -> None:
     if log is None:
         p.report.warn("git history", "not a git repository; commits weren't checked", "3.3")
         return
-    known = private = False
-    for record in filter(None, (r.strip() for r in log.split("\x1e"))):
-        sha, author, author_email, committer, committer_email, message = record.split("\x1f", 5)
+    commits = [r.strip("\n").split("\x1f", 5) for r in log.split("\x1e") if r.strip("\n")]
+    # The maintainer: the owner's or code owner's account, NOTICE's author, and any other
+    # name used with that account's noreply address.
+    accounts = {name.lower() for name in (p.owner, p.maintainer) if name}
+    names = accounts | ({p.author.lower()} if p.author else set())
+    for commit in commits:
+        for name, email in (commit[1:3], commit[3:5]):
+            if noreply_account(email) in accounts:
+                names.add(name.lower())
+    others = set()
+    for sha, author, author_email, committer, committer_email, message in commits:
         where = f"commit {sha[:7]}"
-        people = ((author, author_email), (committer, committer_email))
-        for name, email in people:
-            if p.author and name == p.author and not NOREPLY.search(email):
+        for name, email in ((author, author_email), (committer, committer_email)):
+            if noreply_account(email):
+                continue
+            if name.lower() in names:
                 p.report.error(where, f"{name}'s commits should use the noreply address", "3.3")
-        private = private or NOREPLY.search(author_email) is None
-        if not is_maintainer(p, author, author_email):
+            elif email.lower() != "noreply@github.com":
+                others.add(name)
+        if author.lower() not in names:
             continue
-        known = True
         if TRAILER.search(message):
             p.report.error(where, "the message has co-author or other trailer lines", "3.3")
         for match in EMAIL.finditer(message):
             if not p.allows_email(match[0]):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
-    if private and not known:
+    if others:
+        some = ", ".join(sorted(others)[:3]) + (" and others" if len(others) > 3 else "")
         p.report.warn(
             "git history",
-            "no commit is by NOTICE's author or the maintainer's account, so whose addresses "
-            "these are wasn't checked",
+            f"commits by {some} show an email address: are you sure none is the maintainer?",
             "3.3",
         )
 
@@ -1057,7 +1064,8 @@ def check_release(p: Project) -> None:
         for label in AUDIT_HEADER:
             if not _audit_line(text, label):
                 p.report.error(name, f"no '{label}' line in the header", "4.3.3")
-        if _audit_line(text, "Version:").strip("`") != p.version:
+        named = _audit_line(text, "Version:").split(" ")[0].strip("*`,;").removeprefix("v")
+        if named != p.version:
             p.report.error(name, f"doesn't say it audits {p.version}", "4.3.3")
     for row in exception_rows(p):
         if row.get("kind") == "Adopting" and "b" not in p.version:
@@ -1234,7 +1242,10 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
             p.author.lower(),
             p.maintainer.lower(),
         ):
-            row["error"] = f"approved by '{approved}': only the maintainer, {p.author}, approves"
+            row["error"] = (
+                f"approved by '{approved}': only the maintainer approves, by account "
+                f"(@{p.maintainer}) or as named in NOTICE ({p.author})"
+            )
         rows.append(row)
     return rows
 

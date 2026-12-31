@@ -366,3 +366,35 @@ def test_scripts_only_use_a_workbench_of_their_own(project: Path, env, tmp_path)
         "ha-acme-heater/main",
         "ha-acme-heater/wip",
     }
+
+
+@pytest.mark.parametrize("name", ["setup", "restore"])
+@pytest.mark.parametrize(
+    ("origin", "accepted"),
+    [
+        ("https://github.com/me/workbench", True),
+        ("https://github.com/me/workbench.git", True),
+        ("git@github.com:me/workbench.git", True),
+        ("github-work:me/workbench.git", True),
+        ("https://github.com/me/project", False),
+        ("settings.git", False),
+        ("../a:b/workbench.git", False),
+    ],
+)
+def test_which_addresses_are_a_workbenchs(tmp_path, name, origin, accepted) -> None:
+    clone = tmp_path / "clone"
+    shutil.copytree(WORKBENCH, clone)
+    _git(clone, "init", "-q")
+    _git(clone, "remote", "add", "origin", origin)
+    script = (clone / f"scripts/{name}.sh").read_text()
+    guard = script[: script.index("\nfi\n") + 4] + "echo accepted\n"
+    (clone / "scripts/guard.sh").write_text(guard)
+    env = {k: v for k, v in os.environ.items() if k != "WORKBENCH_URL"}
+    result = subprocess.run(
+        ["sh", str(clone / "scripts/guard.sh")],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert ("accepted" in result.stdout) is accepted, result.stderr

@@ -7,14 +7,20 @@ set -eu
 url=${WORKBENCH_URL:-}
 if [ -z "$url" ]; then
   url=$(git -C "$(dirname "$0")" remote get-url origin 2>/dev/null || true)
-  case $url in
-    *://*/workbench | *://*/workbench.git | *@*:*/workbench | *@*:*/workbench.git) ;;
-    /*/workbench | /*/workbench.git) ;;
-    *)
-      echo "workbench: run this from a clone of your workbench, or set WORKBENCH_URL." >&2
-      exit 1
-      ;;
+  case ${url%/} in
+    */workbench | */workbench.git) ;;
+    *) url= ;;
   esac
+  # An address or a full path: a relative one means another place from another folder.
+  case $url in
+    /* | *://*) ;;
+    *:*) case ${url%%:*} in */*) url= ;; esac ;;
+    *) url= ;;
+  esac
+  if [ -z "$url" ]; then
+    echo "workbench: run this from a clone of your workbench, or set WORKBENCH_URL." >&2
+    exit 1
+  fi
 fi
 project=$1
 branch=${2:-main}

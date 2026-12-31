@@ -372,17 +372,63 @@ def test_letter_case_in_names_doesnt_matter(project):
     assert _errors(project) == []
 
 
-def test_commits_nobody_can_be_matched_to_warn(project):
-    def commit(name: str, email: str) -> list[str]:
-        identity = ["-c", f"user.name={name}", "-c", f"user.email={email}"]
-        subprocess.run(["git", *identity, "-C", str(project), "commit", "-q", "--allow-empty",
-                        "-m", "x"], check=True)  # fmt: skip
-        return [w for w in check_standard.run(project).warnings if "whose addresses" in w]
+def _commit(project: Path, name: str, email: str, message: str = "x") -> None:
+    subprocess.run(
+        ["git", "-c", f"user.name={name}", "-c", f"user.email={email}", "-C", str(project),
+         "commit", "-q", "--allow-empty", "--allow-empty-message", "-m", message],
+        check=True,
+    )  # fmt: skip
 
-    assert not commit("Someone", "someone@mailhost.dev")  # the first commit is the maintainer's
-    shutil.rmtree(project / ".git")
-    _git(project, "init", "-q")
-    assert commit("alexx", "alex@mailhost.dev")
+
+@pytest.mark.parametrize("name", ["Alex Example", "alex example", "acme-fan", "Al"])
+def test_the_maintainers_other_address_is_found_under_any_of_their_names(project, name):
+    _commit(project, "Al", NOREPLY)  # a name used with the maintainer's own account
+    assert _errors(project) == []
+    _commit(project, name, "alex@mailhost.dev")
+    assert any("should use the noreply address" in e for e in _errors(project))
+
+
+def test_an_organizations_maintainer_is_known_by_account(tmp_path):
+    project = _make(tmp_path, {**VENDOR, "author": "Acme Club", "maintainer": "jane-doe"})
+    _commit(project, "Jane Doe", "2+jane-doe@users.noreply.github.com")
+    assert _errors(project) == []
+    _commit(project, "Jane Doe", "jane@mailhost.dev")
+    assert any("Jane Doe's commits" in e for e in _errors(project))
+
+
+def test_other_peoples_addresses_are_only_named(project):
+    _commit(project, "A Contributor", "someone@mailhost.dev")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("commits by A Contributor show" in w for w in report.warnings), report.warnings
+    assert not any("mailhost" in w for w in report.warnings)
+
+
+def test_sign_offs_and_empty_messages_are_fine(project):
+    _commit(project, "Alex Example", NOREPLY, f"x\n\nSigned-off-by: Alex Example <{NOREPLY}>")
+    _commit(project, "Alex Example", NOREPLY, "")
+    assert _errors(project) == []
+
+
+def test_only_flows_are_searched_for_a_polling_option(project):
+    module = project / "custom_components/acme_heater/airflow.py"
+    module.write_text("update_interval = 30\n")
+    assert _errors(project) == []
+
+
+def test_an_example_in_the_security_policy_isnt_the_public_email(project):
+    policy = project / "SECURITY.md"
+    text = policy.read_text(encoding="utf-8")
+    policy.write_text(f"Never post person@example.com's data.\n\n{text}", encoding="utf-8")
+    assert _errors(project) == []
+
+
+@pytest.mark.parametrize("named", ["0.1.0b1 (commit 1a2b3c4)", "v0.1.0b1", "`0.1.0b1`"])
+def test_an_audit_report_may_say_more_about_its_version(project, named):
+    _no_todo(project)
+    text = _audit_report().replace("Version: 0.1.0b1", f"Version: {named}")
+    (project / "docs/audits/0.1.0b1.md").write_text(text)
+    assert check_standard.run(project, release=True).errors == []
 
 
 def test_a_published_entry_isnt_judged_until_the_next_release(project):
@@ -418,6 +464,7 @@ def test_mixed_owners_fail(project):
         ("opensource@mailhost.dev", False),
         ("someone@heater.test", True),
         ("git@github.com", True),
+        ("root@homeassistant.local", True),
         ("someone@example.com", True),
         ("alex@mailhost.dev", False),
     ],

@@ -910,7 +910,7 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
    - **Expected by** is the date the maintainer expects it met, which the maintainer
      chooses and may move with a new reason (the history stays in git); `Permanent` for
      that kind.
-   - **Approved** is the maintainer, by account or by name, never an AI coding assistant or a contributor
+   - **Approved** is the maintainer, by account or as named in `NOTICE`, never an AI coding assistant or a contributor
      alone. The check only reads the name; the approval itself is the maintainer's
      review of the pull request, which `CODEOWNERS` and the protection of `main` require
      (6.2.3).
