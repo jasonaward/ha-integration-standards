@@ -32,7 +32,6 @@ commits without co-author lines. If those don't suit you, copy what does.
   standard, with a minimal working integration and its tests.
 - [`skills/ha-integration-standards/`](skills/ha-integration-standards/SKILL.md): a
   Claude skill that applies the standard when working on a project that has adopted it.
-- [`docs/adopting.md`](docs/adopting.md): how an existing project adopts it in stages.
 - [`CHANGELOG.md`](CHANGELOG.md): changes to the standard.
 
 Two optional tools, which the standard doesn't require:
@@ -48,7 +47,7 @@ Two optional tools, which the standard doesn't require:
    standard.
 2. When the standard changes, its version changes (section 8), and projects adopt the
    new version through a reviewed update.
-3. A must rule a project can't meet, or can't meet yet, is recorded in
+3. A must rule a project can't meet is recorded in
    `docs/exceptions.md` with its reason and the date it's expected (section 8.4). Some
    rules, such as privacy and security, can't be excepted. A _should_ needs no exception.
 4. AI coding assistants use the skill, and leave the decisions in section 8.6 to the
@@ -57,9 +56,9 @@ Two optional tools, which the standard doesn't require:
 ### Adopting it in an existing project
 
 Section 8.5: decide whether the project restarts as a new repository (not yet published)
-or adopts in place (published), then adopt in one step or
-[in stages](docs/adopting.md), starting with privacy and security. Users' domains, unique
-IDs and entity IDs don't change.
+or adopts in place (published). Do the work on a branch, privacy and security first, and
+merge it once the check passes: a project has adopted the standard when it meets it, not
+before. Users' domains, unique IDs and entity IDs don't change.
 
 ### Starting a new project
 

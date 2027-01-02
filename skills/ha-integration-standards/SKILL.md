@@ -133,14 +133,15 @@ or unrecoverable.
 `scripts/check_requirements.py`.
 
 **Exceptions (8.4)**: a must that can't be met is a row in `docs/exceptions.md`:
-`| Rule | Kind | Why it isn't met | Expected by | Approved |`. The kind is `Permanent`,
-`Temporary` or `Adopting` (betas only), and the maintainer approves it. Section 2, identity,
+`| Rule | Kind | Why it isn't met | Expected by | Approved |`. The kind is `Permanent` or
+`Temporary`, never "not done yet", and the maintainer approves it. Section 2, identity,
 versions, the entry being released, releases and audits, privacy, security, the license,
 `.standard-version` and `CODEOWNERS` can't be excepted.
 
 **Existing projects (8.5)**: restart as a new repository if not yet published, otherwise
-adopt in place, in one step or in stages (`docs/adopting.md`), safety first. Never change
-the domain, unique IDs or entity IDs while adopting.
+adopt in place. Work on a branch, privacy and security first, and merge when the check
+passes: a project has adopted the standard once it meets it, not before. Never change the
+domain, unique IDs or entity IDs while adopting.
 
 ## Shoulds worth doing
 

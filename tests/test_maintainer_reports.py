@@ -59,9 +59,9 @@ def test_project_config_is_valid():
 def test_exceptions_due_soon_or_past():
     text = (
         "| Rule | Kind | Why | Expected by | Approved |\n|---|---|---|---|---|\n"
-        "| 6.4 | Adopting | Library. | 2026-12-10 | Alex Example |\n"
+        "| 6.4 | Temporary | Library. | 2026-12-10 | Alex Example |\n"
         "| 6.5 | Temporary | Later. | 2027-06-01 | Alex Example |\n"
-        "| 6.6 | Adopting | Plan. | 2026-12-01 | Alex Example |\n"
+        "| 6.6 | Temporary | Plan. | 2026-12-01 | Alex Example |\n"
         "| 6.2.6 | Permanent | Never. | Permanent | Alex Example |\n"
     )
     due = reports.exceptions_due(text, date(2026, 12, 7))

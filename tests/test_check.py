@@ -626,7 +626,7 @@ def test_the_maintainer_approves_by_account_or_name(tmp_path):
 
 
 def test_no_exception_covers_the_entry_being_released(project):
-    _exceptions(project, "| 4.2 | Adopting | Later. | 2099-01-01 | Alex Example |")
+    _exceptions(project, "| 4.2 | Temporary | Later. | 2099-01-01 | Alex Example |")
     assert any("4.2 can't be excepted" in e for e in _errors(project))
 
 
@@ -980,15 +980,15 @@ def _exceptions(project: Path, *rows: str) -> None:
 def test_an_exception_turns_an_error_into_a_notice(project):
     _bundle(project)
     assert any("a bundled client library" in e for e in _errors(project))
-    _exceptions(project, "| 6.4 | Adopting | Not written yet. | 2099-01-01 | Alex Example |")
+    _exceptions(project, "| 6.4 | Temporary | Not written yet. | 2099-01-01 | Alex Example |")
     report = check_standard.run(project)
     assert report.errors == []
-    assert any("bundled" in n and "Adopting" in n for n in report.notices)
+    assert any("bundled" in n and "Temporary" in n for n in report.notices)
 
 
 def test_an_exception_past_its_date_fails(project):
     _bundle(project)
-    _exceptions(project, "| 6.4 | Adopting | Not written yet. | 2020-01-01 | Alex Example |")
+    _exceptions(project, "| 6.4 | Temporary | Not written yet. | 2020-01-01 | Alex Example |")
     errors = _errors(project)
     assert any("expected by 2020-01-01" in e for e in errors), errors
     assert any("a bundled client library" in e for e in errors), errors
@@ -1028,7 +1028,7 @@ def test_rules_include_subsections_and_numbered_rules():
 def test_the_never_excepted_list_matches_the_standard():
     text = (ROOT / "STANDARD.md").read_text(encoding="utf-8")
     line = text[text.index("**Never excepted:**") :]
-    line = " ".join(line[: line.index("\n   - A release")].split())
+    line = " ".join(line[: line.index("\n   - The README's")].split())
     listed = set(re.findall(r"\((\d+(?:\.\d+)*)\)|(\d+\.\d+(?:\.\d+)?)", line))
     numbers = {a or b for a, b in listed}
     numbers |= {f"6.2.{n}" for n in range(1, 5)}  # "6.2.1 to 6.2.4"
@@ -1064,7 +1064,7 @@ def test_the_never_excepted_list_matches_the_standard():
     ids=lambda content: str(content)[:40],
 )
 def test_the_maintainer_owns_every_file(project, content):
-    _exceptions(project, "| 7.1 | Adopting | Stage 3. | 2099-01-01 | Alex Example |")
+    _exceptions(project, "| 7.1 | Temporary | Waiting. | 2099-01-01 | Alex Example |")
     file = project / ".github/CODEOWNERS"
     file.unlink() if content is None else file.write_bytes(content.encode())
     errors = _errors(project)
@@ -1080,7 +1080,7 @@ def test_this_repository_has_the_templates_owners():
 @pytest.mark.parametrize("rule", ["7.1", "8.3"])
 @pytest.mark.parametrize("content", [None, "nonsense\n", "0.0.1\n"])
 def test_no_exception_hides_the_adoption_file(project, rule, content):
-    _exceptions(project, f"| {rule} | Adopting | Stage 3. | 2099-01-01 | Alex Example |")
+    _exceptions(project, f"| {rule} | Temporary | Waiting. | 2099-01-01 | Alex Example |")
     file = project / ".standard-version"
     file.unlink() if content is None else file.write_text(content)
     errors = _errors(project)
@@ -1108,19 +1108,13 @@ def test_an_exception_for_a_met_rule_warns(project):
     assert any("6.4 fails now" in w for w in report.warnings), report.warnings
 
 
-def test_a_release_has_no_adopting_exceptions(project):
-    _no_todo(project)
+def test_not_done_yet_isnt_an_exception(project):
+    """A project has adopted the standard once it meets it (8.5)."""
     _bundle(project)
-    (project / "docs/audits/0.1.0b1.md").write_text(_audit_report())
     _exceptions(project, "| 6.4 | Adopting | Not moved yet. | 2099-01-01 | Alex Example |")
-    assert check_standard.run(project, release=True).errors == []  # a beta may
-    _edit(project, "custom_components/acme_heater/manifest.json", "0.1.0b1", "0.1.0")
-    _edit(project, "CHANGELOG.md", "## 0.1.0b1 (2026-11-19, beta)", "## 0.1.0 (2026-11-19)")
-    (project / "docs/audits/0.1.0.md").write_text(_audit_report("0.1.0"))
-    errors = check_standard.run(project, release=True).errors
-    assert any("can't have Adopting exceptions: 6.4" in e for e in errors), errors
-    _exceptions(project, "| 6.4 | Temporary | Waiting. | 2099-01-01 | Alex Example |")
-    assert not any("8.4" in e for e in check_standard.run(project, release=True).errors)
+    errors = _errors(project)
+    assert any("a bundled client library" in e for e in errors), errors
+    assert any("(8.4)" in e for e in errors), errors
 
 
 # --- What the integration can change, and untested variants (6.6, 6.8) ----------------
@@ -1226,22 +1220,10 @@ def test_an_exception_covers_its_rule_and_below_never_above_or_beside(project):
         assert (not any("a bundled client library" in e for e in errors)) == covered, (rule, errors)
 
 
-def test_a_project_adopting_in_stages_keeps_its_readme_and_history_for_later(project):
-    """Stage 4 is the README; older changelog entries never need changing (4.2)."""
-    readme = project / "README.md"
-    text = readme.read_text(encoding="utf-8")
-    readme.write_text(text.replace("**Unofficial.**", "**Note.**"), encoding="utf-8")
-    with (project / "CHANGELOG.md").open("a", encoding="utf-8") as changelog:
-        changelog.write("\n## v0.0.9\n\nNot in the format.\n")
-    assert any("unofficial notice" in e for e in _errors(project))
-    _exceptions(project, "| 5.2 | Adopting | Stage 4. | 2099-01-01 | Alex Example |")
-    assert _errors(project) == []
-
-
 def test_license_and_notice_are_never_excepted_but_other_files_can_be(project):
     (project / "LICENSE").unlink()
     (project / "custom_components/acme_heater/translations/en.json").unlink()
-    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Alex Example |")
+    _exceptions(project, "| 7.1 | Temporary | Later. | 2099-01-01 | Alex Example |")
     errors = _errors(project)
     assert any(e.startswith("LICENSE:") for e in errors), errors
     assert not any("en.json" in e for e in errors), errors
@@ -1252,7 +1234,7 @@ def test_a_7_1_exception_doesnt_cover_files_other_rules_need(project):
     needed += [f".github/workflows/{name}" for name in ("codeql.yml", "release.yml")]
     for name in needed:
         (project / name).unlink()
-    _exceptions(project, "| 7.1 | Adopting | Later. | 2099-01-01 | Alex Example |")
+    _exceptions(project, "| 7.1 | Temporary | Later. | 2099-01-01 | Alex Example |")
     errors = _errors(project)
     for name in needed:
         assert any(e.startswith(f"{name}: missing") for e in errors), (name, errors)

@@ -65,8 +65,8 @@
 - **Exceptions**: a must a project can't meet is a row in `docs/exceptions.md`, with why,
   the date it's expected and the maintainer's approval. Privacy, security, identity,
   release safeguards and Home Assistant's own rules can't be excepted.
-- **Adopting in an existing project**: in one step or in stages, safety first, with a
-  guide in `docs/adopting.md`.
+- **Adopting in an existing project**: a project has adopted the standard once it meets
+  it, not before.
 - **Shared check, template and `RULES.md`**: a check that names the rule behind each
   finding, a Copier template that passes it, and a list of every rule.
 - **AI coding assistants**: how to read the standard, the decisions left to the

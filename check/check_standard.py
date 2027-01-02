@@ -142,7 +142,7 @@ EXPECTED_FILES = {
 }
 # Exceptions (8.4): where they're kept, their kinds, and the rules none may cover.
 EXCEPTIONS = "docs/exceptions.md"
-EXCEPTION_KINDS = ("Permanent", "Temporary", "Adopting")
+EXCEPTION_KINDS = ("Permanent", "Temporary")
 NEVER_EXCEPTED = (
     "2", "3.3", "4.1", "4.2", "4.3.1", "4.3.3", "6.1", "6.2.1", "6.2.2", "6.2.3", "6.2.4",
     "6.2.7",
@@ -1069,13 +1069,6 @@ def check_release(p: Project) -> None:
         named = _audit_line(text, "Version:").split(" ")[0].strip("*`,;").removeprefix("v")
         if named != p.version:
             p.report.error(name, f"doesn't say it audits {p.version}", "4.3.3")
-    for row in exception_rows(p):
-        if row.get("kind") == "Adopting" and "b" not in p.version:
-            p.report.error(
-                EXCEPTIONS,
-                f"{p.version} is a release, which can't have Adopting exceptions: {row['rule']}",
-                "8.4",
-            )
     if re.search(r"\bTODO\b", p.read("README.md") or ""):
         p.report.error("README.md", "a release can't have TODO left", "4.3.3")
     if re.search(r"\bTODO\b", release_notes(p.read("CHANGELOG.md") or "", p.version)[0]):

@@ -881,13 +881,13 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
    version's **Action needed:** bullets list what projects change, as steps, each naming
    its rules and its kind: `template` (brought in by `copier update`), `code` (the
    project's own files, changed by hand) or `settings` (done by the maintainer, 6.2.3).
-4. **Exceptions.** A must rule that a project can't meet, or can't meet yet, is a row in
+4. **Exceptions.** A must rule that a project can't meet is a row in
    `docs/exceptions.md`:
 
    ```markdown
    | Rule | Kind | Why it isn't met | Expected by | Approved |
    |---|---|---|---|---|
-   | 6.4 | Adopting | The client code is still in the integration; it moves to a library in stage 3. | 2027-03-01 | <maintainer> |
+   | 6.5.4 | Permanent | The device never reports its state, so a change can't be confirmed. | Permanent | <maintainer> |
    | 7.3.1 | Temporary | The newest beta needs a Python version CI doesn't offer yet. | 2027-02-01 | <maintainer> |
    ```
 
@@ -901,19 +901,17 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
        `todo` in `quality_scale.yaml`, with its reason (2.1).
      - A must rule of this standard that can't be met: a `Permanent` or `Temporary` row
        here.
-     - A must rule of this standard not met yet while adopting it in stages: an
-       `Adopting` row here (8.5).
    - **Kind** is `Permanent` (a fact about the device or service that won't change
-     unless the product does), `Temporary` (waiting on something, such as a library
-     release), or `Adopting` (8.5).
+     unless the product does) or `Temporary` (waiting on something outside the project,
+     such as a library release).
    - **Why it isn't met** says what's missing and what would end it.
    - **Expected by** is the date the maintainer expects it met, which the maintainer
      chooses and may move with a new reason (the history stays in git); `Permanent` for
      that kind.
-   - **Approved** is the maintainer, by account or as named in `NOTICE`, never an AI coding assistant or a contributor
-     alone. The check only reads the name; the approval itself is the maintainer's
-     review of the pull request, which `CODEOWNERS` and the protection of `main` require
-     (6.2.3).
+   - **Approved** is the maintainer, by account or as named in `NOTICE`, never an AI
+     coding assistant or a contributor alone. The check only reads the name; the approval
+     itself is the maintainer's review of the pull request, which `CODEOWNERS` and the
+     protection of `main` require (6.2.3).
    - **Never excepted:** Home Assistant's own rules (section 2), which this standard
      can't waive (a quality-scale rule is `exempt` only under its own exception);
      identity and email (3.3); versions never reused (4.1); the changelog entry being
@@ -921,23 +919,23 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
      security (6.2.1 to 6.2.4, 6.2.7); `LICENSE` and `NOTICE` (7.1); `.standard-version`
      (7.1), the only record of adoption; and `.github/CODEOWNERS` (7.1), which makes the
      maintainer's approval real.
-   - A release (a version without `b`) has no `Adopting` exceptions; betas may.
    - The README's `## Known limitations` mentions any exception users would notice.
    - **The check** reports a failing rule that has an exception as a notice, not an
      error. It fails on an exception past its expected date, one for a rule that can't
-     be excepted, a malformed row, and an `Adopting` exception in a release; and it
-     warns on an exception for a rule that now passes.
+     be excepted, and a malformed row; and it warns on an exception for a rule that now
+     passes.
    - **Every audit** (4.3.3) says whether each exception is still needed.
 5. **Adopting in an existing project.** First decide, by 4.1, whether the project
    restarts as a new repository (not yet published for others) or adopts in place
    (published). Users' setups are protected throughout (6.3): the domain, unique IDs and
-   entity IDs don't change, and config entries are migrated. Then either:
-   - **One step:** one branch that meets every rule, audited and released as the next
-     version; or
-   - **In stages**, each a pull request whose checks pass, with betas between stages if
-     useful. `docs/adopting.md` has the order of the stages: safety first, since it
-     can't be excepted, and the release last. When a published history is rewritten, its
-     private archive is created first (4.1).
+   entity IDs don't change, and config entries are migrated. When a published history is
+   rewritten, its private archive is created first (4.1).
+
+   A project has adopted the standard once it meets it, not before. The work is done on a
+   branch, in any order, though privacy and security come first. `.standard-version` is
+   added there, and the branch is merged when the check passes. The project's next version
+   is then audited and released (4.3). A rule that isn't met yet isn't a reason for an
+   exception (8.4).
 6. **AI coding assistants** apply this standard to projects that adopt it, through its
    skill. In addition to the rules:
    - **How to read it.** Musts, _shoulds_ and _Applies when_ as in the introduction;
