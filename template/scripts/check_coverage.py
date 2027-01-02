@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 
 def main(path: str, minimum: float) -> int:
     with open(path, encoding="utf-8") as file:
         report = json.load(file)
-    failed = False
+    # Coverage doesn't list a file that nothing imports from a folder with no __init__.py.
+    missing = {p.as_posix() for p in Path("custom_components").rglob("*.py")} - set(report["files"])
+    for name in sorted(missing):
+        print(f"{name}: not measured; does its folder have an __init__.py?")
+    failed = bool(missing)
     for name, data in sorted(report["files"].items()):
         summary = data["summary"]
         statements = summary["num_statements"]

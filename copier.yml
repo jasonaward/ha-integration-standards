@@ -28,6 +28,8 @@ company:
   type: str
   default: ""
   help: The company whose product it is; leave empty for your own product
+  validator: >-
+    {% if company | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 trademarks:
   type: str
@@ -39,6 +41,8 @@ device:
   type: str
   default: device
   help: What the user has, singular (for example heater)
+  validator: >-
+    {% if device | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 equipment:
   type: str

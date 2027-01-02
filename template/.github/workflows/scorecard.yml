@@ -17,6 +17,7 @@ jobs:
   analysis:
     runs-on: ubuntu-latest
     permissions:
+      contents: read # to check out a private repository
       security-events: write # to upload the results to code scanning
       id-token: write # to publish the results and the badge
     steps:

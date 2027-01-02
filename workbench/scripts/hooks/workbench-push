@@ -1,21 +1,31 @@
 #!/bin/sh
-# Push the current branch to the private workbench. Run by the
-# post-commit, post-rewrite (amend, rebase) and post-merge hooks. A hook can't undo a
+# Push a branch (the current one, or the one named) to the private workbench. Run by
+# setup.sh and by the post-commit, post-rewrite (amend, rebase) and post-merge hooks. A hook can't undo a
 # commit, so a failed push is reported loudly: the commit is unconfirmed until
 # scripts/status.sh shows it in the workbench.
 project=$(git config workbench.project) || exit 0
 git rev-parse -q --verify HEAD >/dev/null || exit 0
-if ! branch=$(git symbolic-ref --short -q HEAD); then
+if [ -n "${1:-}" ]; then
+  branch=$1
+elif ! branch=$(git symbolic-ref --short -q HEAD); then
   echo "workbench: WARNING: no branch is checked out, so this commit isn't pushed." >&2
   echo "workbench:   Create a branch for it (git switch -c <name>) to back it up." >&2
   exit 0
 fi
 err=$(mktemp)
-if git push --quiet --force workbench "HEAD:refs/heads/$project/$branch" 2>"$err"; then
+# An amend or a rebase replaces commits, so it's forced, but only over what this clone
+# pushed last: work another clone pushed is never overwritten.
+ref=refs/heads/$project/$branch
+last=$(git rev-parse -q --verify "refs/workbench/$branch" || true)
+if git push --quiet workbench "refs/heads/$branch:$ref" 2>"$err" ||
+  git push --quiet --force-with-lease="$ref:$last" workbench "refs/heads/$branch:$ref" 2>"$err"; then
+  git update-ref "refs/workbench/$branch" "refs/heads/$branch"
   echo "workbench: pushed $project/$branch"
 else
   echo "workbench: WARNING: push of $project/$branch failed; this commit is UNCONFIRMED" >&2
   echo "workbench:   and exists only here. Fix the cause, then run scripts/status.sh." >&2
+  echo "workbench:   If another clone pushed there: git fetch workbench $project/$branch, and" >&2
+  echo "workbench:   merge FETCH_HEAD, or rename this branch." >&2
   sed 's/^/workbench:   /' "$err" >&2
 fi
 rm -f "$err"

@@ -13,6 +13,7 @@ import zlib
 from pathlib import Path
 
 import pytest
+import yaml
 from copier import run_copy
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -153,12 +154,6 @@ BREAKS = [
         '"requirements": ["a>=1"]',
         "not pinned exactly",
     ),
-    (
-        "custom_components/acme_heater/manifest.json",
-        '"requirements": []',
-        '"requirements": ["a==1"]',
-        "loggers of the requirements",
-    ),
     ("NOTICE", "trademark", "name", "trademark paragraph"),
     (
         ".github/workflows/release.yml",
@@ -221,6 +216,8 @@ BREAKS = [
     ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
     ("README.md", "Home Assistant 2026.3.1 or later", "Home Assistant", "minimum version"),
     (".gitignore", "*.har", "*.har\n!*.har", "should exclude *.har"),
+    (".gitignore", "*.har", "/*.har", "should exclude *.har"),
+    (QUALITY, "config-flow: done", "config-flow: {status: done}", "on a line of its own"),
     (".github/dependabot.yml", "package-ecosystem: pip", "package-ecosystem: npm", "for pip"),
     ("README.md", "No warranty, no liability", "Warranty", "no-warranty notice"),
     ("hacs.json", "{", "[{", "invalid JSON"),
@@ -424,12 +421,20 @@ def test_a_name_that_isnt_certainly_the_maintainers_only_warns(project):
     report = check_standard.run(project)
     assert report.errors == []
     assert any("commits by Alex, Bea, Cy, Di show" in w for w in report.warnings), report.warnings
+    lines = next(w for w in report.warnings if "co-author or session lines" in w)
+    assert lines.count(",") == 2, lines  # both commits, and the sentence's own comma
 
 
 def test_the_maintainers_address_in_a_contributors_commit_is_found(project):
     message = "Fix (#4)\n\nCo-authored-by: Alex Example <alex@mailhost.dev>"
     _commit(project, "A Contributor", "9+contrib@users.noreply.github.com", message)
     assert any("an email address of Alex Example's" in e for e in _errors(project))
+
+
+def test_a_link_beside_the_maintainers_name_isnt_an_address(project):
+    message = f"x\n\nReviewed-by: {AUTHOR} <https://github.com/acme-fan>"
+    _commit(project, "A Contributor", "3+someone@users.noreply.github.com", message)
+    assert _errors(project) == []
 
 
 def test_githubs_own_commits_dont_warn(project):
@@ -752,7 +757,6 @@ def test_a_deprecation_check_kept_elsewhere_only_warns(project):
         (".gitignore", ".env\n", ".env*\n"),
         (".gitignore", "*.log\n", "**/*.log\n"),
         ("README.md", "a heater with Wi-Fi.", "a heater with Wi-Fi (user@mail.example.com)."),
-        (QUALITY, "config-flow: done", 'config-flow: {status: exempt, comment: "Not needed"}'),
         ("requirements_ci.txt", "pytest-cov==7.1.0", 'pytest-cov==7.1.0; python_version > "3"'),
         (
             ".github/workflows/release.yml",
@@ -830,10 +834,17 @@ def test_every_way_of_using_an_action_must_be_pinned(project, name, step):
     assert any("not pinned to a full commit SHA" in e for e in _errors(project))
 
 
-def test_an_image_pinned_by_digest_passes(project):
-    image = f"docker://hacs/action@sha256:{'0' * 64}"
+@pytest.mark.parametrize(
+    "step",
+    [
+        f"uses: docker://hacs/action@sha256:{'0' * 64}",
+        "uses: $/.github/workflows/tests.yml",
+        f'{{name: "Tool uses: defaults", uses: hacs/action@{"0" * 40}}}',
+    ],
+)
+def test_other_pinned_steps_pass(project, step):
     path = project / ".github/workflows/extra.yml"
-    path.write_text(f"permissions: {{}}\nsteps:\n  - uses: {image}\n", encoding="utf-8")
+    path.write_text(f"permissions: {{}}\nsteps:\n  - {step}\n", encoding="utf-8")
     assert _errors(project) == []
 
 
@@ -879,7 +890,7 @@ def test_co_authors_github_adds_when_merging_only_warn(project):
     _merge_on_github(project, f"Add x (#4)\n\n{credit}")
     report = check_standard.run(project)
     assert report.errors == []
-    assert any("credit co-authors" in w for w in report.warnings)
+    assert any("co-author or session lines" in w for w in report.warnings)
 
 
 @pytest.mark.parametrize(
@@ -928,6 +939,35 @@ def test_maintainer_commits_use_noreply(project):
         check=True,
     )  # fmt: skip
     assert any("noreply address" in e for e in _errors(project))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("Date: 2026-11-26", "Date: TODO", "'Date:' isn't filled in"),
+        ("Standard: 0.2.0", "Standard: 0.1.0", "isn't an audit against"),
+    ],
+)
+def test_an_audit_report_must_be_filled_in(project, old, new, expected):
+    _no_todo(project)
+    (project / "docs/audits/0.1.0b1.md").write_text(_audit_report().replace(old, new))
+    errors = check_standard.run(project, release=True).errors
+    assert any(expected in e for e in errors), errors
+
+
+def test_requirements_that_dont_log_only_warn(project):
+    _edit(project, MANIFEST, '"requirements": []', '"requirements": ["astral==3.2"]')
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("do the requirements log?" in w for w in report.warnings)
+
+
+@pytest.mark.parametrize(("stated", "passes"), [("2026.11.1", True), ("2026.11", False)])
+def test_the_readme_gives_the_exact_minimum(project, stated, passes):
+    """The README also names 2026.11 where it describes the Marketplace."""
+    _edit(project, "hacs.json", "2026.3.1", "2026.11.1")
+    _edit(project, "README.md", "Home Assistant 2026.3.1", f"Home Assistant {stated}")
+    assert any("should give the minimum" in e for e in _errors(project)) is not passes
 
 
 def _audit_report(version: str = "0.1.0b1") -> str:
@@ -1593,10 +1633,22 @@ def test_every_finding_ends_with_exactly_one_rule(tmp_path):
         assert len(re.findall(r"\(\d+(?:\.\d+)+\)", message)) == 1, message
 
 
-@pytest.mark.parametrize("domain", ["acme_heater", "acme_heater_with_a_long_name_for_it"])
-def test_a_new_project_passes_its_own_lint(tmp_path, domain):
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {},
+        {
+            "domain": "acme_heater_with_a_long_name_for_it",
+            "product": "Acme Smart Home Energy Management System Pro",
+            "device": "e-bike: 'big'",
+        },
+    ],
+)
+def test_a_new_project_passes_its_own_lint(tmp_path, answers):
     """Its first pull request runs these; a release needs them."""
-    project = _make(tmp_path, {**VENDOR, "domain": domain})
+    project = _make(tmp_path, {**VENDOR, **answers})
+    for form in (project / ".github/ISSUE_TEMPLATE").glob("*.yml"):
+        yaml.safe_load(form.read_text(encoding="utf-8"))
     for command in (["check"], ["format", "--check"]):
         result = subprocess.run(
             [sys.executable, "-m", "ruff", *command, "."],

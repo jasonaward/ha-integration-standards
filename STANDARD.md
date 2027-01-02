@@ -173,11 +173,11 @@ they don't cover.
    noreply address, and carry no co-author lines or other email addresses; that the code
    is AI-written is stated in the README (5.6). The only public address is one the owner
    sets aside for this (written `<public email>` here, for example `opensource@` on the
-   owner's domain), used for package metadata, `SECURITY.md` and the code of conduct. No
-   other address of the maintainer appears in any file or commit, and no other address
-   appears in any file except where `NOTICE` credits adapted code. Commits by
-   contributors and bots (Dependabot signs off its commits) keep their own addresses and
-   lines.
+   owner's domain). `SECURITY.md` gives it, which is where the check reads it, and
+   package metadata and the code of conduct may use it. No other address of the
+   maintainer appears in any file or commit, and no other address appears in any file
+   except where `NOTICE` credits adapted code. Commits by contributors and bots
+   (Dependabot signs off its commits) keep their own addresses and lines.
 4. _Should_: **Repository**, written `<repository>` in this standard: `ha-<domain>`,
    with hyphens in place of underscores: the domain `acme_heater` is in
    `ha-acme-heater`.
@@ -226,8 +226,8 @@ all accept.
 **The entry being released** is exact, because the release workflow publishes it word
 for word as the release notes, which the Marketplace and HACS show for the update. It's
 the first version in the file. Its heading is `## 0.1.0b1 (2026-11-19, beta)` or
-`## 0.2.0 (2027-01-10)`, and below it are only bullets, up to the next line starting
-`## `. Anything users must act on is a bullet starting with **Action needed:**, says
+`## 0.2.0 (2027-01-10)`, and below it are only bullets starting `- `, up to the next
+line starting `## `. Anything users must act on is a bullet starting with **Action needed:**, says
 what to do, and comes first. The check and the release workflow take the notes with the
 same code, so they can't disagree.
 
@@ -866,7 +866,7 @@ Nothing here changes a project on its own: it tests, and it tells the maintainer
    and `NOTICE`, email addresses in files and in the maintainer's commits, `.gitignore`,
    pinned actions, requirements and their audit job, Dependabot configuration, the
    changelog entry being released, `quality_scale.yaml`, the icons, the deprecation
-   fixture, the release workflow's safeguards, and, when releasing, the audit report and
+   fixture, whether the release workflow names its safeguards, and, when releasing, the audit report and
    no `TODO`. Warnings flag a few **should** rules, and `TODO`s, which a release can't
    have. Rules that need judgment, such as whether a quality-scale claim is true, are
    for the audit (4.3.3), not the check. [`RULES.md`](RULES.md) lists every rule and how

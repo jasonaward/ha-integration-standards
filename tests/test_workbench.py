@@ -341,6 +341,90 @@ def test_save_keeps_files_that_belong_to_no_project(tmp_path: Path, env: dict[st
     assert _git(remote, "show", "main:files/note.md", env=env) == "# Note\n"
 
 
+@pytest.fixture
+def clone(tmp_path: Path, env: dict[str, str]) -> Path:
+    """A clone of the workbench itself."""
+    path = tmp_path / "workbench"
+    shutil.copytree(WORKBENCH, path)
+    _git(path, "init", "-q", "-b", "main", env=env)
+    _git(path, "remote", "add", "origin", env["WORKBENCH_URL"], env=env)
+    return path
+
+
+def _save(clone: Path, env: dict[str, str], *files: Path) -> subprocess.CompletedProcess[str]:
+    command = ["sh", str(clone / "scripts/save.sh"), *map(str, files)]
+    return subprocess.run(command, env=env, check=False, capture_output=True, text=True)
+
+
+def test_save_never_claims_what_it_didnt_do(tmp_path, clone, env) -> None:
+    note, secret, log = tmp_path / "a/note.md", tmp_path / "a/token.txt", tmp_path / "a/x.log"
+    other = tmp_path / "b/note.md"
+    for path, text in ((note, "1"), (other, "2"), (secret, "ghp_" + "a1B2" * 9), (log, "3")):
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text + "\n")
+    (clone / ".gitignore").write_text("*.log\n")
+    for files, said in (
+        ((note, other), "more than one"),
+        ((secret,), "refus"),
+        ((log,), "ignored"),
+    ):
+        result = _save(clone, env, *files)
+        assert result.returncode != 0 and said in result.stderr, files
+        assert "files/ on main" not in result.stdout
+        assert _remote_branches(env) == {}
+    assert _save(clone, env, note).returncode == 0
+    assert "already saved" in _save(clone, env, note).stdout
+    anonymous = {k: v for k, v in env.items() if "AUTHOR" not in k and "COMMITTER" not in k}
+    anonymous |= {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly"}
+    anonymous |= {"GIT_CONFIG_VALUE_0": "true"}
+    assert _save(clone, anonymous, other).returncode != 0
+
+
+def test_a_second_clone_never_overwrites_the_firsts_work(project, env, tmp_path) -> None:
+    second = tmp_path / "second"
+    _git(tmp_path, "clone", "-q", str(project), str(second), env=env)
+    _setup(project, env)
+    _commit(project, env, "a.txt", "only in the workbench\n")
+    first = _head(project, env)
+    command = ["sh", str(WORKBENCH / "scripts/setup.sh"), str(second), "ha-acme-heater"]
+    result = subprocess.run(command, env=env, check=True, capture_output=True, text=True)
+    assert "UNCONFIRMED" in result.stderr
+    assert _remote_branches(env)["ha-acme-heater/main"] == first
+    # Nor by a later commit there, even once it has fetched.
+    _git(second, "fetch", "-q", "--all", env=env)
+    assert "UNCONFIRMED" in _commit(second, env, "b.txt", "b\n").stderr
+    assert _remote_branches(env)["ha-acme-heater/main"] == first
+    # Merged, as the message says, both are kept.
+    _git(second, "fetch", "-q", "workbench", "ha-acme-heater/main", env=env)
+    _git(second, "merge", "-q", "--no-edit", "FETCH_HEAD", env=env)
+    assert _remote_branches(env)["ha-acme-heater/main"] == _head(second, env)
+    _git(project, "commit", "-q", "--amend", "-m", "Amended", env=env)  # now the first is behind
+    assert _remote_branches(env)["ha-acme-heater/main"] == _head(second, env)
+
+
+def test_setup_keeps_a_projects_own_hooks(project: Path, env: dict[str, str]) -> None:
+    hook = project / ".git/hooks/pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nmake lint\n")
+    command = ["sh", str(WORKBENCH / "scripts/setup.sh"), str(project)]
+    result = subprocess.run(command, env=env, check=False, capture_output=True, text=True)
+    assert result.returncode == 1 and "Nothing was changed" in result.stderr
+    assert hook.read_text() == "#!/bin/sh\nmake lint\n"
+    assert "workbench" not in _git(project, "remote", env=env)
+    hook.unlink()
+    _setup(project, env)
+    _setup(project, env)  # again, over its own hooks
+
+
+def test_status_flags_a_stash(project: Path, env: dict[str, str]) -> None:
+    _setup(project, env)
+    (project / "README.md").write_text("changed\n")
+    _git(project, "stash", "-q", env=env)
+    command = ["sh", str(WORKBENCH / "scripts/status.sh"), str(project)]
+    result = subprocess.run(command, env=env, check=False, capture_output=True, text=True)
+    assert result.returncode == 1 and "STASHED" in result.stdout
+
+
 def test_scripts_only_use_a_workbench_of_their_own(project: Path, env, tmp_path) -> None:
     """Without WORKBENCH_URL they use their clone's address, if it's a workbench's."""
     clone = tmp_path / "clone"

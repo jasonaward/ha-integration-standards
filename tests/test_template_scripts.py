@@ -38,7 +38,8 @@ PYPI = {
 
 
 @pytest.mark.parametrize(("covered", "code"), [(100, 0), (96, 0), (95, 1), (0, 1)])
-def test_every_module_needs_more_than_the_minimum_coverage(tmp_path, covered, code):
+def test_every_module_needs_more_than_the_minimum_coverage(tmp_path, monkeypatch, covered, code):
+    monkeypatch.chdir(tmp_path)
     files = {
         "a.py": {"summary": {"num_statements": 100, "covered_lines": 100}},
         "b.py": {"summary": {"num_statements": 100, "covered_lines": covered}},
@@ -47,6 +48,9 @@ def test_every_module_needs_more_than_the_minimum_coverage(tmp_path, covered, co
     report = tmp_path / "coverage.json"
     report.write_text(json.dumps({"files": files}))
     assert check_coverage.main(str(report), 95) == code
+    (tmp_path / "custom_components/acme/sub").mkdir(parents=True)
+    (tmp_path / "custom_components/acme/sub/m.py").touch()
+    assert check_coverage.main(str(report), 95) == 1  # not in the report at all
 
 
 def test_the_audit_gets_every_requirement_in_the_manifest(tmp_path, monkeypatch):

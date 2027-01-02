@@ -28,12 +28,19 @@ if [ "$repo" = "$here" ]; then
   echo "workbench: this is the workbench itself; set up a project's working copy instead." >&2
   exit 1
 fi
+hooks=$(git -C "$repo" rev-parse --git-path hooks)
+case $hooks in /*) ;; *) hooks="$repo/$hooks" ;; esac
+for hook in pre-commit post-commit post-rewrite post-merge; do
+  if [ -e "$hooks/$hook" ] && ! grep -q workbench "$hooks/$hook"; then
+    echo "workbench: $hooks/$hook already exists and isn't the workbench's." >&2
+    echo "workbench:   Nothing was changed. Move it away, or add its commands elsewhere." >&2
+    exit 1
+  fi
+done
 git -C "$repo" remote get-url workbench >/dev/null 2>&1 \
   && git -C "$repo" remote set-url workbench "$url" \
   || git -C "$repo" remote add workbench "$url"
 git -C "$repo" config workbench.project "$project"
-hooks=$(git -C "$repo" rev-parse --git-path hooks)
-case $hooks in /*) ;; *) hooks="$repo/$hooks" ;; esac
 mkdir -p "$hooks"
 cp "$here/scripts/hooks/pre-commit" "$here/scripts/hooks/workbench-push" "$hooks/"
 for hook in post-commit post-rewrite post-merge; do
@@ -43,9 +50,7 @@ chmod +x "$hooks/pre-commit" "$hooks/workbench-push" "$hooks/post-commit" "$hook
 echo "workbench: $repo pushes to $url as $project/<branch> after every commit"
 # Push every branch now, so the workbench has them from the start.
 for branch in $(git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads); do
-  git -C "$repo" push --quiet --force workbench "refs/heads/$branch:refs/heads/$project/$branch" \
-    && echo "workbench: pushed $project/$branch" \
-    || echo "workbench: WARNING: push of $project/$branch failed; it's UNCONFIRMED." >&2
+  (cd "$repo" && "$hooks/workbench-push" "$branch")
 done
 # The private identifier list (6.1.4), kept outside every repository.
 if [ -n "${WORKBENCH_IDENTIFIERS:-}" ]; then

@@ -36,6 +36,11 @@ if [ "$changes" -gt 0 ]; then
   echo "UNCOMMITTED  $changes file(s) changed, staged or untracked: commit them to back them up"
   unconfirmed=1
 fi
+stashes=$(git -C "$repo" stash list | wc -l | tr -d ' ')
+if [ "$stashes" -gt 0 ]; then
+  echo "STASHED      $stashes stash(es) exist only here: commit them to a branch to back them up"
+  unconfirmed=1
+fi
 for ref in $(printf '%s\n' "$remote" | awk '{print $2}'); do
   branch=${ref#refs/heads/"$project"/}
   if ! printf '%s\n' "$locals" | grep -qxF -- "$branch"; then

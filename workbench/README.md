@@ -8,15 +8,15 @@ integration standard, which doesn't require it.
   `pyacme/wip`. Each working copy pushes here after every commit, amend, rebase and
   merge, through the hooks `scripts/setup.sh` installs. A hook can't undo a commit, so a
   failed push is a loud warning, and the commit is **unconfirmed** until
-  `scripts/status.sh` shows it here. Pushes are forced: this is a mirror of the working
-  copies, and their history (amends included) is the truth.
+  `scripts/status.sh` shows it here. Amends and rebases
+  replace what the same clone pushed before; a push never replaces another clone's work.
 - **Files outside any project** (drafts, notes, checklists): `files/` on `main`, saved
   with `scripts/save.sh`.
 - **GitHub Actions is off** in this repository: project branches carry their own
   workflows, which must never run here.
 - **Never here**: secrets, tokens, `.env` files, keys, or the private list of the
   maintainer's own identifiers used by the privacy check (6.1.4). The pre-commit hook
-  refuses the usual file names, common secret formats (private keys, GitHub, PyPI,
+  (also run by `save.sh`) refuses the usual file names, common secret formats (private keys, GitHub, PyPI,
   AWS and Slack tokens), and any value from that list. The list is a text file outside
   every repository, one exact value per line, matched as plain text ignoring case;
   blank lines and lines starting with `#` are skipped. Give its path as

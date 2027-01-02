@@ -47,7 +47,11 @@ def test_a_release_waits_for_every_check():
     for job in ("standard", "tests", "validate"):
         assert RELEASE[job]["needs"] == "version"
     assert RELEASE["standard"]["with"]["release"] is True
-    assert "github.event.repository.default_branch" in RELEASE["version"]["if"]
+    branch = "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)"
+    assert RELEASE["version"]["if"] == branch
+    workflow = _load("template/.github/workflows/release.yml.jinja")
+    assert list(workflow[True]) == ["workflow_dispatch"]  # YAML reads the key "on" as true
+    assert workflow["concurrency"] == {"group": "release", "cancel-in-progress": False}
     assert RELEASE["release"]["environment"] == "release"
 
 
@@ -58,6 +62,9 @@ def test_the_release_job_has_what_its_steps_need(project):
         "id-token": "write",
         "attestations": "write",
     }
+    cache = project / "custom_components/acme_heater/__pycache__"
+    cache.mkdir()
+    (cache / "x.pyc").touch()
     result = _run(_step(job, "Zip the integration")["run"], project)
     assert result.returncode == 0, result.stderr
     with zipfile.ZipFile(project / "acme_heater.zip") as archive:
@@ -75,7 +82,7 @@ def test_the_bill_of_materials_is_made_without_write_access(tmp_path, requiremen
     assert "permissions" not in job  # the workflow's own: contents: read
     (tmp_path / "pip").write_text("#!/bin/sh\n")
     (tmp_path / "python").write_text(f"#!/bin/sh\nprintf '{requirements}' > \"$2\"\n")
-    (tmp_path / "pip-audit").write_text("#!/bin/sh\ntouch sbom.cdx.json\n")
+    (tmp_path / "pip-audit").write_text('#!/bin/sh\n[ "$1" = --strict ] && touch sbom.cdx.json\n')
     for name in ("pip", "python", "pip-audit"):
         (tmp_path / name).chmod(0o755)
     (tmp_path / "requirements_ci.txt").write_text("pip-audit==2.0\n")
@@ -94,7 +101,9 @@ def test_the_release_job_installs_nothing():
     assert not any(re.search(r"\b(pip|python|npm)\b", step.get("run", "")) for step in steps)
     download = _step(RELEASE["release"], "Download the bill")
     assert download["with"] == {"name": "sbom", "path": "sbom"}  # not over the zip
-    assert download["if"] == "needs.sbom.outputs.made == 'true'"
+    attest = _step(RELEASE["release"], "Attest the bill")
+    assert attest["with"]["subject-path"] == "sbom/sbom.cdx.json"
+    assert download["if"] == attest["if"] == "needs.sbom.outputs.made == 'true'"
 
 
 @pytest.mark.parametrize("listed", [False, True])
@@ -142,6 +151,22 @@ def test_a_known_vulnerability_fails_the_audit(tmp_path, requirements, audit, co
     assert result.returncode == code, result.stderr
 
 
+def test_a_job_that_checks_out_can_read_the_repository():
+    """A job's own permissions replace the workflow's, and a private repository needs them."""
+    for folder in ("template", "maintainer", "."):
+        for path in (ROOT / folder / ".github/workflows").iterdir():
+            jobs = re.split(r"(?m)^  (?=\w[\w-]*:$)", path.read_text(encoding="utf-8"))
+            for job in jobs[1:]:
+                if "actions/checkout@" in job and "    permissions:" in job:
+                    assert re.search(r"(?m)^      contents: (read|write)\b", job), path
+
+
+def test_the_tests_run_daily_and_on_the_beta():
+    assert re.search(r'cron: "\d+ \d+ \* \* \*"', TESTS)
+    assert TESTS.count('if [ "$PRERELEASE" = "allow" ]; then pre="--pre"; fi') == 2
+    assert "pip install $pre $PACKAGES" in TESTS
+
+
 def test_the_release_runs_the_same_tests_as_a_pull_request():
     for name in ("tests.yml.jinja", "validate.yml"):
         text = (ROOT / "template/.github/workflows" / name).read_text(encoding="utf-8")
@@ -185,6 +210,8 @@ def project(tmp_path: Path) -> Path:
         (["v0.5.0-beta.1"], "0.2.0", False),
         (["v0.2.0-beta.1"], "0.2.0", True),
         (["v0.2.0rc1"], "0.2.0", True),
+        (["v0.2.0.1"], "0.2.0", False),
+        (["v0.2.0-hotfix"], "0.2.0", False),
         (["v0.9"], "0.2.0", False),
         (["v0.2"], "0.2.0", False),
         (["0.9.0"], "0.2.0", False),  # a tag from before the standard, without the v
@@ -219,10 +246,11 @@ def test_a_beta_is_a_pre_release_with_the_checked_notes(project, tmp_path, versi
         PATH=f"{tools}:{os.environ['PATH']}",
     )
     assert result.returncode == 0, result.stderr
-    assert ("--prerelease" in result.stdout) is beta
-    assert f"release create v{version} acme_heater.zip" in result.stdout
-    assert "--target abc" in result.stdout
-    assert "--notes-file release-notes/notes.md" in result.stdout
+    expected = (
+        f"release create v{version} acme_heater.zip --repo o/r --target abc "
+        f"--title {version} --notes-file release-notes/notes.md"
+    )
+    assert result.stdout.strip() == expected + (" --prerelease" if beta else "")
 
 
 @pytest.mark.parametrize(("release", "code"), [("false", 0), ("true", 0), ("true", 1)])

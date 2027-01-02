@@ -74,6 +74,7 @@ jobs:
     # The only job that writes, and only issues (6.2.2). It runs no code from a pull
     # request: this workflow runs on a schedule, from the default branch.
     permissions:
+      contents: read # to check out a private repository
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

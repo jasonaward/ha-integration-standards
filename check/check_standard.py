@@ -388,9 +388,6 @@ def quality_scale(text: str) -> dict[str, tuple[str, str]]:
             name, _, value = stripped.partition(":")
             current, field, in_comment = name, 0, False
             rules[name] = (value.strip().strip("\"'"), "")
-            if value.strip().startswith("{"):  # {status: exempt, comment: ...}
-                keys = dict(re.findall(r"(status|comment):\s*[\"']?([^,}\"']+)", value))
-                rules[name] = (keys.get("status", "").strip(), keys.get("comment", ""))
         elif indent > top and current:
             field = field or indent
             key, _, value = stripped.partition(":")
@@ -537,7 +534,7 @@ def check_integration(p: Project, repository: str = "") -> None:
     if not isinstance(loggers, list):
         r.error(where, "loggers should be a list", "2.3")
     elif requirements and not loggers:
-        r.error(where, "loggers should name the loggers of the requirements", "2.3")
+        r.warn(where, "do the requirements log? loggers should name their loggers", "2.3")
     if not m.get("categories"):
         r.warn(where, "no categories, which it should have", "2.4")
     p.version = str(m.get("version", ""))
@@ -696,7 +693,11 @@ def check_quality_scale(p: Project) -> None:
                 continue
             status, comment = rules[name]
             if status not in ("done", "todo", "exempt"):
-                p.report.error(where, f"{name}: status should be done, todo or exempt", "2.1")
+                p.report.error(
+                    where,
+                    f"{name}: status should be done, todo or exempt, on a line of its own",
+                    "2.1",
+                )
             elif status != "done" and not comment:
                 p.report.error(where, f"{name}: {status} needs a comment", "2.1")
             if status == "todo" and release and tier != "platinum":
@@ -815,8 +816,9 @@ def check_readme(p: Project) -> None:
             r.warn(where, "do the notices say how it connects to the service?", "5.2")
     need("5.2", 2, "no-warranty notice")
     if p.minimum_ha:
-        year_month = ".".join(p.minimum_ha.split(".")[:2])
-        if not re.search(rf"\b{re.escape(year_month)}(\.\d+)?\b", text):
+        # 2026.4 says 2026.4.0, but not 2026.4.1.
+        minimum = re.escape(p.minimum_ha.removesuffix(".0")) + r"(\.0)?"
+        if not re.search(rf"(?<![\d.]){minimum}(?!\.?\d)", text):
             r.error(where, f"should give the minimum version, {p.minimum_ha}", "2.7")
     statement = blocks.get("5.6", [])
     if statement:
@@ -1056,11 +1058,14 @@ def check_history(p: Project) -> None:
             elif not name.endswith("[bot]"):
                 others.add(name)
         # In anyone's commit, a line that gives the maintainer's name and another address.
-        for name, address in re.findall(r"(?m)^[\w-]+: *([^<\n]*?) *<([^>\n]+)>", message):
+        for name, address in re.findall(r"(?m)^[\w-]+: *([^<\n]*?) *<([^>\s]+@[^>\s]+)>", message):
             if name.lower() in names and not noreply_account(address):
                 p.report.error(where, f"the message has an email address of {name}'s", "3.3")
         account = noreply_account(author_email)
         if account not in accounts and (account or author.lower() not in names):
+            # A contributor's own, or the maintainer's from an account this can't know.
+            if TRAILER.search(message) and not author.endswith("[bot]"):
+                credited.append(sha[:7])
             continue
         if committer_email.lower() == "noreply@github.com":
             # Merging on GitHub adds these when a pull request has other authors, after its
@@ -1077,7 +1082,8 @@ def check_history(p: Project) -> None:
     if credited:
         p.report.warn(
             "git history",
-            f"commits merged on GitHub credit co-authors ({', '.join(credited)}): are they people?",
+            f"co-author or session lines in {', '.join(credited)}: is any from an AI tool, or in "
+            "a commit of the maintainer's?",
             "3.3",
         )
     if "/" in p.maintainer:
@@ -1112,6 +1118,10 @@ def check_release(p: Project) -> None:
         for label in AUDIT_HEADER:
             if not _audit_line(text, label):
                 p.report.error(name, f"no '{label}' line in the header", "4.3.3")
+            elif "TODO" in _audit_line(text, label):
+                p.report.error(name, f"'{label}' isn't filled in", "4.3.3")
+        if _audit_line(text, "Standard:").split(" ")[0] != standard_version():
+            p.report.error(name, f"isn't an audit against {standard_version()}", "4.3.3")
         named = _audit_line(text, "Version:").split(" ")[0].strip("*`,;").removeprefix("v")
         if named != p.version:
             p.report.error(name, f"doesn't say it audits {p.version}", "4.3.3")
@@ -1123,9 +1133,9 @@ def check_release(p: Project) -> None:
 
 def check_actions(p: Project, where: str, content: str) -> None:
     """Every action a workflow uses is pinned: a commit, or an image's digest."""
-    uses = r"^\s*(?:-\s*)?(?:\{.*?)?uses:\s*[\"']?([^\s#\"',}]+)"
+    uses = r"^\s*(?:-\s*)?(?:\{(?:.*,)?\s*)?uses:\s*[\"']?([^\s#\"',}]+)"
     for use in re.findall(uses, content, re.MULTILINE):
-        pinned = r"\./.*|docker://.+@sha256:[0-9a-f]{64}|[\w.-]+/[\w./-]+@[0-9a-f]{40}"
+        pinned = r"[.$]/.*|docker://.+@sha256:[0-9a-f]{64}|[\w.-]+/[\w./-]+@[0-9a-f]{40}"
         if not re.fullmatch(pinned, use):
             p.report.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
 
@@ -1135,7 +1145,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
     text = p.read(".gitignore")
     if text is not None:
         # Git's own answer for a file of each kind, which follows wildcards and exceptions.
-        files_of = {pattern: pattern.replace("*", "x") for pattern in GITIGNORE}
+        files_of = {pattern: f"x/{pattern.replace('*', 'x')}" for pattern in GITIGNORE}
         listed = git(
             p, "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", *files_of.values()
         )
@@ -1175,7 +1185,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
             # A warning: a job can take the version from somewhere this can't follow.
             if p.minimum_ha and not _names_version(content, p.minimum_ha):
                 r.warn(where, f"names no job for the minimum version, {p.minimum_ha}", "2.7")
-        elif "uses: ./.github/workflows/tests.yml" in content:
+        elif "/.github/workflows/tests.yml" in content:
             scheduled = scheduled or "schedule:" in content
     if not scheduled:
         r.warn(
