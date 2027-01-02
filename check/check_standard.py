@@ -163,7 +163,7 @@ BRAND_ICONS = {"icon.png": 256, "icon@2x.png": 512}
 BRAND_LOGOS = {"logo.png": (128, 256), "logo@2x.png": (256, 512)}
 ALLOWED_EMAIL = re.compile(
     # Reserved for examples, tests and home networks; GitHub's noreply addresses; git's user.
-    r"@example\.(com|org|net)$|\.(example|test|invalid|localhost|local|lan|internal|home\.arpa)$|"
+    r"[@.]example\.(com|org|net)$|\.(example|test|invalid|localhost|local|lan|internal|home\.arpa)$|"
     r"@users\.noreply\.github\.com$|^git@",
     re.IGNORECASE,
 )
@@ -249,6 +249,18 @@ class Project:
 
 
 # ---------------------------------------------------------------------- helpers
+
+
+def json_object(text: str) -> dict:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    return data
+
+
+def without_comments(text: str) -> str:
+    """YAML or shell text without its comments."""
+    return re.sub(r"(?m)(^|\s)#.*$", "", text)
 
 
 def _norm(text: str) -> str:
@@ -358,6 +370,8 @@ def quality_scale(text: str) -> dict[str, tuple[str, str]]:
     """rule -> (status, comment), from the simple YAML Home Assistant uses."""
     rules: dict[str, tuple[str, str]] = {}
     current = None
+    top = 0  # how far the rules are indented
+    field = 0  # how far the rule's own keys are indented; its comment's lines are further
     in_comment = False
     for raw in text.splitlines():
         line = (
@@ -369,18 +383,24 @@ def quality_scale(text: str) -> dict[str, tuple[str, str]]:
             continue
         indent = len(line) - len(line.lstrip())
         stripped = line.strip()
-        if indent == 2 and re.match(r"^[a-z0-9-]+:", stripped):
+        top = top or indent
+        if indent and indent == top and re.match(r"^[a-z0-9-]+:", stripped):
             name, _, value = stripped.partition(":")
-            current, in_comment = name, False
+            current, field, in_comment = name, 0, False
             rules[name] = (value.strip().strip("\"'"), "")
-        elif indent >= 4 and current:
+            if value.strip().startswith("{"):  # {status: exempt, comment: ...}
+                keys = dict(re.findall(r"(status|comment):\s*[\"']?([^,}\"']+)", value))
+                rules[name] = (keys.get("status", "").strip(), keys.get("comment", ""))
+        elif indent > top and current:
+            field = field or indent
             key, _, value = stripped.partition(":")
             status, comment = rules[current]
-            if key == "status" and (not in_comment or not status):
-                rules[current] = (value.strip().strip("\"'"), comment)
-            elif key == "comment" and not in_comment:
-                rules[current] = (status, value.strip().lstrip(">-|").strip())
-                in_comment = True
+            if indent == field:
+                in_comment = key == "comment"
+                if key == "status":
+                    rules[current] = (value.strip().strip("\"'"), comment)
+                elif in_comment:
+                    rules[current] = (status, value.strip().lstrip(">-|").strip())
             elif in_comment:
                 rules[current] = (status, (comment + " " + stripped).strip())
     return rules
@@ -480,7 +500,7 @@ def check_integration(p: Project, repository: str = "") -> None:
             "7.1",
         )
     try:
-        p.manifest = json.loads(p.read(f"{base}/manifest.json") or "{}")
+        p.manifest = json_object(p.read(f"{base}/manifest.json") or "{}")
     except ValueError as err:
         r.error(f"{base}/manifest.json", f"invalid JSON: {err}", "2.3")
         return
@@ -552,7 +572,7 @@ def check_hacs(p: Project) -> None:
     if text is None:
         return
     try:
-        hacs = json.loads(text)
+        hacs = json_object(text)
     except ValueError as err:
         p.report.error("hacs.json", f"invalid JSON: {err}", "2.4")
         return
@@ -598,7 +618,8 @@ def release_notes(text: str, version: str) -> tuple[str, list[str]]:
     """
     lines = text.replace("\r\n", "\n").split("\n")
     starts = [i for i, line in enumerate(lines) if line.startswith("## ")]
-    starts = [i for i in starts if lines[i].rstrip() != "## Unreleased"]
+    while starts and lines[starts[0]].rstrip() == "## Unreleased":
+        starts.pop(0)
     form = "## <version> (YYYY-MM-DD)" if "b" not in version else "## <version> (YYYY-MM-DD, beta)"
     wanted = form.replace("<version>", version)
     if not starts:
@@ -941,11 +962,11 @@ def check_dependency_audit(p: Project) -> None:
     """6.2.4: CI audits the manifest's requirements, and the README says how."""
     # Any workflow but the release's, which uses pip-audit to list what was installed.
     workflows = [
-        file.read_text(encoding="utf-8")
+        file.read_text(encoding="utf-8", errors="replace")
         for file in p.path(".github/workflows").glob("*.y*ml")
         if file.stem != "release"
     ]
-    commands = re.sub(r"(?m)(^|\s)#.*$", "", "\n".join(workflows))
+    commands = without_comments("\n".join(workflows))
     where, rule = ".github/workflows/tests.yml", "6.2.4"
     if not re.search(r"pip-audit(?!==)", commands):
         p.report.error(where, "no job auditing the manifest's requirements with pip-audit", rule)
@@ -977,6 +998,7 @@ def check_tests(p: Project) -> None:
         for line in text.splitlines():
             # Hashes and a marker ("; python_version ...") don't change what's pinned.
             line = re.split(r"#|;|\s--hash", line, maxsplit=1)[0].strip()
+            line = re.sub(r"\s*==\s*", "==", line)
             if line and not line.startswith("-") and not PINNED.match(line):
                 p.report.error(name, f"not pinned exactly: {line}", "2.6")
     pyproject = p.read("pyproject.toml") or ""
@@ -1023,7 +1045,7 @@ def check_history(p: Project) -> None:
     # or used as a name, and NOTICE's author. Anyone else is only named, to be looked at.
     accounts = {name.lower() for name in (p.owner, p.maintainer) if name}
     names = accounts | ({p.author.lower()} if p.author else set())
-    others = set()
+    others, credited = set(), []
     for sha, author, author_email, committer, committer_email, message in commits:
         where = f"commit {sha[:7]}"
         for name, email in ((author, author_email), (committer, committer_email)):
@@ -1040,6 +1062,11 @@ def check_history(p: Project) -> None:
         account = noreply_account(author_email)
         if account not in accounts and (account or author.lower() not in names):
             continue
+        if committer_email.lower() == "noreply@github.com":
+            # Merging on GitHub adds these when a pull request has other authors, after its
+            # checks have run, and the commit can't be changed then.
+            message, added = re.subn(r"(?mi)^Co-authored-by:.*$", "", message)
+            credited += [sha[:7]] if added else []
         if TRAILER.search(message):
             p.report.error(where, "the message has co-author or other trailer lines", "3.3")
         for match in EMAIL.finditer(message):
@@ -1047,6 +1074,12 @@ def check_history(p: Project) -> None:
             if not p.allows_email(match[0]) or match[0].lower().endswith(".local"):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
+    if credited:
+        p.report.warn(
+            "git history",
+            f"commits merged on GitHub credit co-authors ({', '.join(credited)}): are they people?",
+            "3.3",
+        )
     if "/" in p.maintainer:
         p.report.warn(
             "git history",
@@ -1088,13 +1121,30 @@ def check_release(p: Project) -> None:
         p.report.error("CHANGELOG.md", "the entry being released can't have TODO left", "4.3.3")
 
 
+def check_actions(p: Project, where: str, content: str) -> None:
+    """Every action a workflow uses is pinned: a commit, or an image's digest."""
+    uses = r"^\s*(?:-\s*)?(?:\{.*?)?uses:\s*[\"']?([^\s#\"',}]+)"
+    for use in re.findall(uses, content, re.MULTILINE):
+        pinned = r"\./.*|docker://.+@sha256:[0-9a-f]{64}|[\w.-]+/[\w./-]+@[0-9a-f]{40}"
+        if not re.fullmatch(pinned, use):
+            p.report.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
+
+
 def check_repository(p: Project, files: list[Path]) -> None:
     r = p.report
     text = p.read(".gitignore")
     if text is not None:
-        lines = {line.strip() for line in text.splitlines()}
+        # Git's own answer for a file of each kind, which follows wildcards and exceptions.
+        files_of = {pattern: pattern.replace("*", "x") for pattern in GITIGNORE}
+        listed = git(
+            p, "-c", "core.excludesFile=/dev/null", "check-ignore", "--no-index", *files_of.values()
+        )
+        ignored = set((listed or "").splitlines())
+        if listed is None:  # not a git repository, or nothing is ignored
+            lines = {line.strip() for line in text.splitlines()}
+            ignored = {files_of[pattern] for pattern in GITIGNORE if pattern in lines}
         for pattern in GITIGNORE:
-            if pattern not in lines:
+            if files_of[pattern] not in ignored:
                 r.error(".gitignore", f"should exclude {pattern}", "6.1.5")
     text = p.read(".github/dependabot.yml")
     if text is not None:
@@ -1104,8 +1154,10 @@ def check_repository(p: Project, files: list[Path]) -> None:
     scheduled = False
     for workflow in sorted(p.path(".github/workflows").glob("*.y*ml")):
         where = str(workflow.relative_to(p.root))
-        content = workflow.read_text(encoding="utf-8")
-        top = re.search(r"^permissions:[ \t]*(\S.*)?\n((?:[ \t]+.*\n)*)", content, re.MULTILINE)
+        content = workflow.read_text(encoding="utf-8", errors="replace") + "\n"
+        top = re.search(
+            r"^permissions:[ \t]*(\S.*)?\n((?:(?:[ \t#].*)?\n)*)", content, re.MULTILINE
+        )
         if top is None:
             r.error(where, "needs top-level permissions (contents: read)", "6.2.2")
         else:
@@ -1117,11 +1169,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
                 granted.append(inline)
             if any(g not in ("read", "none") for g in granted):
                 r.error(where, "top-level permissions must be read-only", "6.2.2")
-        for use in re.findall(r"^\s*-?\s*uses:\s*[\"']?([^\s#\"']+)", content, re.MULTILINE):
-            if use.startswith(("./", "docker://")):
-                continue
-            if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", use):
-                r.error(where, f"not pinned to a full commit SHA: {use}", "6.2.2")
+        check_actions(p, where, content)
         if where.endswith("/tests.yml"):
             scheduled = scheduled or "schedule:" in content
             # A warning: a job can take the version from somewhere this can't follow.
@@ -1147,8 +1195,12 @@ def check_repository(p: Project, files: list[Path]) -> None:
     standard = p.read(".github/workflows/standard.yml") or ""
     if standard and "ha-integration-standards/.github/workflows/check.yml@" not in standard:
         r.error(".github/workflows/standard.yml", "doesn't run the standard's shared check", "2.6")
-    release = p.read(".github/workflows/release.yml") or ""
-    if release:
+    for action in sorted(p.path(".github/actions").glob("**/action.y*ml")):
+        where = str(action.relative_to(p.root))
+        check_actions(p, where, action.read_text(encoding="utf-8", errors="replace"))
+    release = p.read(".github/workflows/release.yml")
+    if release is not None:
+        release = without_comments(release)
         for needed, why in (
             ("release: true", "the standard's release check"),
             ("default_branch", "a guard to release only from the default branch"),
@@ -1222,7 +1274,7 @@ def exception_rows(p: Project) -> list[dict[str, str]]:
     for line in text.splitlines():
         if not line.startswith("|") or re.fullmatch(r"\|[\s|:-]+\|?", line.strip()):
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
         if cells and cells[0] == "Rule":
             continue
         if len(cells) != 5:

@@ -64,7 +64,9 @@ def gone(key: str, probes: dict[str, dict]) -> bool:
     kind, _, name = key.partition(":")
     if kind == "tests":
         return name in probes
-    return all(probes.get(name, {}).get("outcome") == "success" for name in ("latest", "beta"))
+    return kind == "deprecation" and all(
+        probes.get(name, {}).get("outcome") == "success" for name in ("latest", "beta")
+    )
 
 
 def findings(directory: Path) -> dict[str, dict[str, str]]:
@@ -84,8 +86,7 @@ def findings(directory: Path) -> dict[str, dict[str, str]]:
             found.setdefault(
                 key,
                 {
-                    "title": "Deprecated use reported by Home Assistant "
-                    + data["home_assistant"],
+                    "title": "Deprecated use reported by Home Assistant " + data["home_assistant"],
                     "body": "Home Assistant reported this while the tests ran:\n\n"
                     f"```text\n{message[:2000]}\n```",
                 },

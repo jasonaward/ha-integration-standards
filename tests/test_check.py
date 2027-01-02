@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import struct
@@ -218,7 +219,13 @@ BREAKS = [
     ("hacs.json", '"hide_default_branch": true', '"hide_default_branch": false', "hide_default"),
     ("hacs.json", '"2026.3.1"', '"2025.12.0"', "2026.3.1 or later"),
     ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
-    ("README.md", "Home Assistant 2026.3 or later", "Home Assistant", "minimum version"),
+    ("README.md", "Home Assistant 2026.3.1 or later", "Home Assistant", "minimum version"),
+    (".gitignore", "*.har", "*.har\n!*.har", "should exclude *.har"),
+    (".github/dependabot.yml", "package-ecosystem: pip", "package-ecosystem: npm", "for pip"),
+    ("README.md", "No warranty, no liability", "Warranty", "no-warranty notice"),
+    ("hacs.json", "{", "[{", "invalid JSON"),
+    (MANIFEST, "{", "[{", "invalid JSON"),
+    (".github/workflows/release.yml", "  release:", "  # release: true\n  release:", None),
     ("hacs.json", '"filename": "', '"filename": "x', "filename should be"),
     ("hacs.json", '"name": "', '"name": "x', "match the manifest's name"),
     (MANIFEST, '"domain": "', '"domain": "x', "domain should be"),
@@ -500,10 +507,18 @@ def test_a_published_entry_isnt_judged_until_the_next_release(project, tag):
 
 @pytest.mark.parametrize(
     ("answer", "value"),
-    [("owner", "acme-fan\n"), ("maintainer", "alex "), ("author", " Alex"), ("author", "")],
+    [
+        ("owner", "acme-fan\n"),
+        ("maintainer", "alex "),
+        ("author", " Alex"),
+        ("author", ""),
+        ("author", "A\nB"),
+        ("product", 'Acme "Pro" Heater'),
+        ("product", "Acme\\Heater"),
+    ],
 )
-def test_the_template_refuses_names_with_spaces_around_them(tmp_path, answer, value):
-    with pytest.raises(ValueError, match=r"Validation error|Use a|Give a name"):
+def test_the_template_refuses_names_that_break_its_files(tmp_path, answer, value):
+    with pytest.raises(ValueError, match=r"Validation error|Use a|Give a name|Leave out"):
         _make(tmp_path, {**VENDOR, answer: value})
 
 
@@ -561,6 +576,7 @@ def _notes(text: str, version: str = "0.1.0b1") -> tuple[str, list[str]]:
         f"{ENTRY}\r\n\r\n- A.\r\n",
         f"{ENTRY}\n\n- **Action needed:** do x.\n- **Action needed:** do y.\n- B.\n",
         f"{ENTRY}\n\n- Use `<!--` in templates.\n",
+        f"{ENTRY}\n\n- A.\n\n## Unreleased\n\nIdeas, not bullets.\n",
         # Older entries aren't checked, whatever they look like.
         f"{ENTRY}\n\n- A.\n\n## v0.0.9 - Winter\n\nText.\n\n### Added\n\n- B.\n\n## 0.0.9\n",
         f"{ENTRY}\n\n- A.\n\n## 0.0.8\n\n- B.\n\n## 0.0.9\n\n<!--\n## 0.0.1\n",
@@ -732,6 +748,11 @@ def test_a_deprecation_check_kept_elsewhere_only_warns(project):
     [
         ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov==7.1.0 --hash=sha256:abc"),
         ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov==7.1.0 \\\n    --hash=sha256:abc"),
+        ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov == 7.1.0"),
+        (".gitignore", ".env\n", ".env*\n"),
+        (".gitignore", "*.log\n", "**/*.log\n"),
+        ("README.md", "a heater with Wi-Fi.", "a heater with Wi-Fi (user@mail.example.com)."),
+        (QUALITY, "config-flow: done", 'config-flow: {status: exempt, comment: "Not needed"}'),
         ("requirements_ci.txt", "pytest-cov==7.1.0", 'pytest-cov==7.1.0; python_version > "3"'),
         (
             ".github/workflows/release.yml",
@@ -775,6 +796,99 @@ def test_inline_permissions_must_be_read_only(project, grant):
         f"permissions: {grant}",
     )
     assert any("must be read-only" in e for e in _errors(project))
+
+
+def test_a_status_named_in_a_comment_isnt_the_rules_status():
+    rule = "    comment: |\n      status: done\n      later\n    status: todo\n"
+    text = f"rules:\n  config-flow:\n{rule}"
+    assert check_standard.quality_scale(text) == {"config-flow": ("todo", "status: done later")}
+
+
+def test_permissions_are_read_past_a_blank_line(project):
+    _edit(
+        project,
+        ".github/workflows/codeql.yml",
+        "permissions:\n  contents: read\n",
+        "permissions:\n  contents: read\n\n# More.\n  issues: write\n",
+    )
+    assert any("must be read-only" in e for e in _errors(project))
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        "uses: docker://hacs/action:latest",
+        "- {uses: hacs/action@main}",
+        "- {name: x, uses: hacs/action@main}",
+    ],
+)
+@pytest.mark.parametrize("name", ["workflows/extra.yml", "actions/extra/action.yml"])
+def test_every_way_of_using_an_action_must_be_pinned(project, name, step):
+    path = project / ".github" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"permissions: {{}}\nsteps:\n  {step}\n", encoding="utf-8")
+    assert any("not pinned to a full commit SHA" in e for e in _errors(project))
+
+
+def test_an_image_pinned_by_digest_passes(project):
+    image = f"docker://hacs/action@sha256:{'0' * 64}"
+    path = project / ".github/workflows/extra.yml"
+    path.write_text(f"permissions: {{}}\nsteps:\n  - uses: {image}\n", encoding="utf-8")
+    assert _errors(project) == []
+
+
+def test_words_in_a_comment_arent_a_release_workflow(project):
+    path = project / ".github/workflows/release.yml"
+    text = "".join(f"# {line}\n" for line in path.read_text(encoding="utf-8").splitlines())
+    path.write_text(f"permissions: {{}}\njobs: {{}}\n{text}", encoding="utf-8")
+    errors = _errors(project)
+    for missing in ("release check", "full tests", "no release environment"):
+        assert any(missing in e for e in errors), missing
+
+
+def test_a_quality_scale_may_be_indented_by_four(project):
+    path = project / QUALITY
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r"(?m)^( +)", r"\1\1", text), encoding="utf-8")
+    assert _errors(project) == []
+
+
+def test_a_file_that_isnt_text_is_no_crash(project):
+    (project / ".github/workflows/odd.yml").write_bytes(b"permissions: {}\n# \xff\n")
+    assert _errors(project) == []
+
+
+def test_a_missing_icon_fails(project):
+    (project / "custom_components/acme_heater/brand/icon.png").unlink()
+    assert any("icon.png: missing" in e for e in _errors(project))
+
+
+def _merge_on_github(project, message):
+    """A commit as GitHub's merge button makes it: the maintainer's, committed by GitHub."""
+    committer = {"GIT_COMMITTER_NAME": "GitHub", "GIT_COMMITTER_EMAIL": "noreply@github.com"}
+    subprocess.run(
+        ["git", "-C", str(project), "commit", "-q", "--allow-empty", "-m", message],
+        env={**os.environ, **committer, "GIT_AUTHOR_NAME": AUTHOR, "GIT_AUTHOR_EMAIL": NOREPLY},
+        check=True,
+    )
+
+
+def test_co_authors_github_adds_when_merging_only_warn(project):
+    """They appear after the pull request's checks, in a commit that can't be changed."""
+    credit = "Co-authored-by: A Person <person@mailhost.dev>"
+    _merge_on_github(project, f"Add x (#4)\n\n{credit}")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("credit co-authors" in w for w in report.warnings)
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["Claude-Session: x", f"Co-authored-by: {AUTHOR} <alex@mailhost.dev>", "From a@mailhost.dev"],
+)
+def test_other_lines_in_a_merge_still_fail(project, line):
+    _merge_on_github(project, f"Add x (#4)\n\n{line}")
+    assert _errors(project) != []
 
 
 def test_a_quoted_action_is_still_read(project):
@@ -958,6 +1072,17 @@ def test_release_needs_gold(project):
     assert any("a release needs Gold" in e for e in _errors(project))
 
 
+@pytest.mark.parametrize(("rule", "blocks"), [("repair-issues", True), ("strict-typing", False)])
+def test_a_stable_release_needs_all_of_gold_but_not_platinum(project, rule, blocks):
+    path = project / QUALITY
+    text = re.sub(r"status: todo", "status: exempt", path.read_text(encoding="utf-8"))
+    text = re.sub(rf"(?m)^  {rule}:.*\n(    .*\n)*", "", text)
+    path.write_text(f"{text.rstrip()}\n  {rule}:\n    status: todo\n    comment: Later.\n")
+    _edit(project, MANIFEST, "0.1.0b1", "0.1.0")
+    _edit(project, "CHANGELOG.md", "## 0.1.0b1 (2026-11-19, beta)", "## 0.1.0 (2026-11-19)")
+    assert any(f"{rule} is todo; a release needs Gold" in e for e in _errors(project)) is blocks
+
+
 def test_secrets_files_fail(project):
     (project / "capture.har").write_text("{}")
     subprocess.run(["git", "-C", str(project), "add", "-f", "capture.har"], check=True)
@@ -1012,7 +1137,8 @@ def test_one_word_trademark(tmp_path, iot_class, interface):
     }
     project = _make(tmp_path, answers)
     assert _errors(project) == []
-    assert "BulbCo is a trademark of BulbCo" in (project / "README.md").read_text()
+    for name in ("README.md", "NOTICE"):
+        assert "BulbCo is a trademark of" in (project / name).read_text().replace("\n", " "), name
 
 
 def test_workflow_permissions_must_be_read_only(project):
@@ -1042,7 +1168,9 @@ def test_minimum_age():
 
 def test_old_minimum_warns(project):
     _edit(project, "hacs.json", '"2026.3.1"', '"2026.4.0"')
-    _edit(project, "README.md", "Home Assistant 2026.3 or later", "Home Assistant 2026.4 or later")
+    _edit(
+        project, "README.md", "Home Assistant 2026.3.1 or later", "Home Assistant 2026.4 or later"
+    )
     tests = project / ".github/workflows/tests.yml"
     tests.write_text(tests.read_text(encoding="utf-8").replace("==2026.3.1", "==2026.4.0"))
     check_standard.date = _FixedDate
@@ -1103,6 +1231,12 @@ def test_an_exception_turns_an_error_into_a_notice(project):
     report = check_standard.run(project)
     assert report.errors == []
     assert any("bundled" in n and "Temporary" in n for n in report.notices)
+
+
+def test_an_exceptions_reason_may_have_an_escaped_bar(project):
+    _bundle(project)
+    _exceptions(project, r"| 6.4 | Temporary | It's a \| b here. | 2099-01-01 | Alex Example |")
+    assert _errors(project) == []
 
 
 def test_an_exception_past_its_date_fails(project):
@@ -1457,3 +1591,18 @@ def test_every_finding_ends_with_exactly_one_rule(tmp_path):
     assert len(report.errors) > 20
     for message in report.errors + report.warnings:
         assert len(re.findall(r"\(\d+(?:\.\d+)+\)", message)) == 1, message
+
+
+@pytest.mark.parametrize("domain", ["acme_heater", "acme_heater_with_a_long_name_for_it"])
+def test_a_new_project_passes_its_own_lint(tmp_path, domain):
+    """Its first pull request runs these; a release needs them."""
+    project = _make(tmp_path, {**VENDOR, "domain": domain})
+    for command in (["check"], ["format", "--check"]):
+        result = subprocess.run(
+            [sys.executable, "-m", "ruff", *command, "."],
+            cwd=project,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr

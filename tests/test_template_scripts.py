@@ -20,6 +20,8 @@ def _load(name: str):
     return module
 
 
+check_coverage = _load("check_coverage")
+check_requirements = _load("check_requirements")
 ha_python = _load("ha_python")
 keeping_up = _load("keeping_up")
 
@@ -33,6 +35,29 @@ PYPI = {
         "2026.3.1": [{"requires_python": ">=3.14.2"}],
     },
 }
+
+
+@pytest.mark.parametrize(("covered", "code"), [(100, 0), (96, 0), (95, 1), (0, 1)])
+def test_every_module_needs_more_than_the_minimum_coverage(tmp_path, covered, code):
+    files = {
+        "a.py": {"summary": {"num_statements": 100, "covered_lines": 100}},
+        "b.py": {"summary": {"num_statements": 100, "covered_lines": covered}},
+        "empty.py": {"summary": {"num_statements": 0, "covered_lines": 0}},
+    }
+    report = tmp_path / "coverage.json"
+    report.write_text(json.dumps({"files": files}))
+    assert check_coverage.main(str(report), 95) == code
+
+
+def test_the_audit_gets_every_requirement_in_the_manifest(tmp_path, monkeypatch):
+    manifest = tmp_path / "custom_components/acme/manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"requirements": ["a==1.0", "b==2.0"]}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(check_requirements, "newest", lambda *_, **__: None)
+    monkeypatch.setattr("sys.argv", ["check_requirements.py", "out.txt"])
+    assert check_requirements.main() == 0
+    assert (tmp_path / "out.txt").read_text() == "a==1.0\nb==2.0\n"
 
 
 def test_ha_python_follows_the_release_a_job_installs():
@@ -79,6 +104,7 @@ def test_findings_become_one_issue_each(tmp_path, capsys):
         ("deprecation:abc", {"latest": "success", "beta": "failure"}, False),
         ("deprecation:abc", {"latest": "success"}, False),
         ("deprecation:abc", {}, False),
+        ("blog:abc", {"latest": "success", "beta": "success"}, False),  # no longer looked for
     ],
 )
 def test_an_issue_is_closed_only_when_its_probe_reported(

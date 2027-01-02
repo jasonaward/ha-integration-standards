@@ -216,7 +216,8 @@ all accept.
   others restarts as a new repository at `0.1.0b1`, from one commit that meets the
   standard; its old repository becomes a private archive (`ha-<domain>-archive`). The
   maintainer's own installs are moved to the new repository by hand. A project already
-  published adopts the standard in place, with its next version.
+  published adopts the standard in place, with its next version; one already at `1.0`
+  or later can't, since versions stay at `0.x` and are never lowered.
 
 ### 4.2 Changelog
 

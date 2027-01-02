@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import textwrap
 import zipfile
 from pathlib import Path
 
@@ -67,6 +68,37 @@ def test_the_release_job_has_what_its_steps_need(project):
     assert notes == {"name": upload["name"], "path": "release-notes"}
 
 
+def test_no_workflow_has_more_access_than_it_needs():
+    """Write access is given to single jobs, and no checkout leaves a token behind."""
+    folders = (ROOT / ".github/workflows", ROOT / "template/.github/workflows")
+    for path in (p for folder in folders for p in folder.iterdir()):
+        text = path.read_text(encoding="utf-8")
+        assert re.search(r"(?m)^permissions:( \{\}|\n  contents: read)\n(?!  )", text), path
+        checkouts = text.count("uses: actions/checkout@")
+        assert text.count("persist-credentials: false") == checkouts, path
+
+
+TESTS = (ROOT / "template/.github/workflows/tests.yml.jinja").read_text(encoding="utf-8")
+
+
+def test_coverage_is_gated_on_the_latest_and_the_minimum_version():
+    jobs = re.findall(r"- name: (.*)\n +packages: .*\n +prerelease: .*\n +coverage: (\w+)", TESTS)
+    assert [gated for _, gated in jobs] == ["true", "true", "false"]  # latest, minimum, beta
+
+
+@pytest.mark.parametrize(
+    ("requirements", "audit", "code"), [("", 1, 0), ("acme==1.0\n", 0, 0), ("acme==1.0\n", 1, 1)]
+)
+def test_a_known_vulnerability_fails_the_audit(tmp_path, requirements, audit, code):
+    (tmp_path / "requirements-manifest.txt").write_text(requirements)
+    (tmp_path / "pip-audit").write_text(f'#!/bin/sh\n[ "$1" = --strict ] && exit {audit}\nexit 9\n')
+    (tmp_path / "pip-audit").chmod(0o755)
+    step = re.search(r"Known vulnerabilities in.*\n +run: \|\n((?:          .*\n)+)", TESTS)[1]
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    result = _run(textwrap.dedent(step), tmp_path, RUNNER_TEMP=str(tmp_path), PATH=path)
+    assert result.returncode == code, result.stderr
+
+
 def test_the_release_runs_the_same_tests_as_a_pull_request():
     for name in ("tests.yml.jinja", "validate.yml"):
         text = (ROOT / "template/.github/workflows" / name).read_text(encoding="utf-8")
@@ -104,6 +136,14 @@ def project(tmp_path: Path) -> Path:
         ([], "0.2.0", True),
         (["v0.1.9", "v0.2.0b3"], "0.2.0", True),
         (["v0.2.0"], "0.2.0", False),
+        # Tags from before the standard count too, in whatever form.
+        (["v1.4.0"], "0.2.0", False),
+        (["v2024.5.1"], "0.2.0", False),
+        (["v0.5.0-beta.1"], "0.2.0", False),
+        (["v0.2.0-beta.1"], "0.2.0", True),
+        (["v0.2.0rc1"], "0.2.0", True),
+        (["v0.9"], "0.2.0", False),
+        (["v0.2"], "0.2.0", False),
         (["0.9.0"], "0.2.0", False),  # a tag from before the standard, without the v
         (["nightly", "v1"], "0.2.0", True),
         (["v0.10.0"], "0.2.0", False),
@@ -138,6 +178,7 @@ def test_a_beta_is_a_pre_release_with_the_checked_notes(project, tmp_path, versi
     assert result.returncode == 0, result.stderr
     assert ("--prerelease" in result.stdout) is beta
     assert f"release create v{version} acme_heater.zip" in result.stdout
+    assert "--target abc" in result.stdout
     assert "--notes-file release-notes/notes.md" in result.stdout
 
 

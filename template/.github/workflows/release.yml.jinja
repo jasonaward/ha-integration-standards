@@ -39,8 +39,13 @@ jobs:
           git tag --list | python3 -c '
           import re, sys
           def key(v):
-              m = re.fullmatch(r"v?0\.(\d+)\.(\d+)(?:b(\d+))?", v.strip())
-              return (int(m[1]), int(m[2]), int(m[3]) if m[3] else float("inf")) if m else None
+              m = re.fullmatch(r"v?(\d+)\.(\d+)(?:\.(\d+))?(.*)", v.strip())
+              if m is None:
+                  return None
+              # A final version comes after its betas, and a beta in another form before b1.
+              beta = re.fullmatch(r"b(\d+)", m[4])
+              last = float("inf") if not m[4] else int(beta[1]) if beta else 0
+              return (int(m[1]), int(m[2]), int(m[3] or 0), last)
           new = key(sys.argv[1])
           old = [k for k in map(key, sys.stdin) if k is not None]
           if old and new <= max(old):

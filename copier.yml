@@ -21,6 +21,8 @@ domain:
 product:
   type: str
   help: The product's name as users know it, without "(unofficial)" (for example Acme Heater)
+  validator: >-
+    {% if product | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 company:
   type: str
@@ -125,7 +127,7 @@ author:
   type: str
   help: The name for copyright lines (a person or a group)
   validator: >-
-    {% if not author or author != (author | trim) %}Give a name, with no spaces around it.{% endif %}
+    {% if not author or author != (author | trim) or (author.splitlines() | length) > 1 %}Give a name on one line, with no spaces around it.{% endif %}
 
 public_email:
   type: str
