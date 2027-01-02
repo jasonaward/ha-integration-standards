@@ -8,12 +8,13 @@ name: Standard check
 #
 # It runs the check from the same commit as this workflow, so the commit a project pins
 # is the version of the standard it's checked against; its .standard-version must match.
-# The release workflow passes `release: true`, which also requires the audit report.
+# The release workflow passes `release: true`, which also requires the audit report and
+# uploads the release notes the check took from the changelog, as `release-notes`.
 on:
   workflow_call:
     inputs:
       release:
-        description: Also check what a release needs (the audit report)
+        description: Also check what a release needs, and upload its notes
         type: boolean
         default: false
 
@@ -54,9 +55,19 @@ jobs:
       - name: Check
         env:
           RELEASE: ${{ inputs.release }}
+          # Its links must name this repository; a fork's still name the original (2.3).
+          REPOSITORY: ${{ !github.event.repository.fork && github.repository || '' }}
         run: |
+          set -- --repository "$REPOSITORY"
           if [ "$RELEASE" = "true" ]; then
-            python .standard/check/check_standard.py --release .
-          else
-            python .standard/check/check_standard.py .
+            set -- "$@" --release --notes "$RUNNER_TEMP/notes.md"
           fi
+          python .standard/check/check_standard.py "$@" .
+      # The release publishes exactly the notes checked above (4.2).
+      - name: Release notes
+        if: inputs.release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error

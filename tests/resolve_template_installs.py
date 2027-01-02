@@ -19,6 +19,9 @@ from copier import run_copy
 ROOT = Path(__file__).resolve().parent.parent
 MIN_PYTEST = 8  # older versions can't load tests on Python 3.14
 ANSWERS = {
+    "owner": "acme-fan",
+    "author": "Alex Example",
+    "public_email": "hello@fans.example",
     "domain": "acme_heater",
     "product": "Acme Heater",
     "company": "Acme",

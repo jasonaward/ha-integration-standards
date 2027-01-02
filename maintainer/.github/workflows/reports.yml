@@ -1,10 +1,10 @@
 name: Reports
 
-# The weekly report, the security report and the check-in (standard 7.6, 7.7). Runs in
-# the maintainer's private repository only.
+# The weekly report and the security report. Runs in the maintainer's private repository
+# only, and only by hand: to turn it on, uncomment the schedule.
 on:
-  schedule:
-    - cron: "17 11 * * 1" # Mondays
+  # schedule:
+  #   - cron: "17 11 * * 1" # Mondays
   workflow_dispatch:
 
 permissions:
@@ -14,6 +14,7 @@ jobs:
   reports:
     runs-on: ubuntu-latest
     permissions:
+      contents: read # to check out a private repository
       issues: write # the reports are issues in this repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,24 +25,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh label create report --force --color 0e8a16 --repo "$GITHUB_REPOSITORY"
-          gh label create check-in --force --color d93f0b --repo "$GITHUB_REPOSITORY"
-      - name: Check-in (reminders, and the public notices at 90 days)
-        env:
-          READ_TOKEN: ${{ secrets.READ_TOKEN }}
-          NOTICE_TOKEN: ${{ secrets.NOTICE_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/reports.py checkin
       - name: Weekly report
         env:
           READ_TOKEN: ${{ secrets.READ_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-          READ_TOKEN_EXPIRES: ${{ vars.READ_TOKEN_EXPIRES }}
-          NOTICE_TOKEN_EXPIRES: ${{ vars.NOTICE_TOKEN_EXPIRES }}
         run: python3 scripts/reports.py weekly
       - name: Security report
         env:
           READ_TOKEN: ${{ secrets.READ_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
-          READ_TOKEN_EXPIRES: ${{ vars.READ_TOKEN_EXPIRES }}
-          NOTICE_TOKEN_EXPIRES: ${{ vars.NOTICE_TOKEN_EXPIRES }}
         run: python3 scripts/reports.py security

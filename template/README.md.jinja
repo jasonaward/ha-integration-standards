@@ -1,6 +1,6 @@
 # {{ name }} for Home Assistant
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jasonaward/{{ repo }}/badge)](https://scorecard.dev/viewer/?uri=github.com/jasonaward/{{ repo }})
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/{{ owner }}/{{ repo }}/badge)](https://scorecard.dev/viewer/?uri=github.com/{{ owner }}/{{ repo }})
 
 {{ description }} See [{{ company or product }}'s website]({{ website }}). TODO: say what this integration does with it, and how it connects{% if company and cloud %} (through {{ company }}'s service{% if service_interface == 'app' %}, the way the app does{% endif %}){% endif %}.
 
@@ -53,7 +53,7 @@ If you try one of these, please share how it went, as described in
 
 ## Prerequisites
 
-- Home Assistant {{ minimum_ha.rsplit('.', 1)[0] }} or later.
+- Home Assistant {{ minimum_ha }} or later.
 - TODO: the account and the {{ device }} set up in the vendor's app, if needed.
 - For the recommended installation: the Marketplace, built into Home Assistant 2026.11
   and later, or [HACS](https://hacs.xyz/) on earlier versions.
@@ -63,7 +63,7 @@ If you try one of these, please share how it went, as described in
 
 ### Marketplace or HACS
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jasonaward&repository={{ repo }}&category=integration)
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner={{ owner }}&repository={{ repo }}&category=integration)
 
 [![Open your Home Assistant instance and start setting up this integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain={{ domain }})
 
@@ -71,7 +71,7 @@ The first button opens this repository in the Marketplace or HACS, whichever you
 Without the buttons, on Home Assistant 2026.11 and later:
 
 1. Go to **Settings** > **Marketplace** and select **Add from link**.
-2. In **GitHub link**, enter `https://github.com/jasonaward/{{ repo }}` and select
+2. In **GitHub link**, enter `https://github.com/{{ owner }}/{{ repo }}` and select
    **Add**. Adding a repository that isn't in the Marketplace's catalog asks you to
    connect a GitHub account first.
 3. Open **{{ name }}** and install it.
@@ -81,7 +81,7 @@ Without the buttons, on Home Assistant 2026.11 and later:
 On earlier versions, with HACS:
 
 1. In HACS, select the three dots menu > **Custom repositories**.
-2. Add `https://github.com/jasonaward/{{ repo }}` with the type **Integration**.
+2. Add `https://github.com/{{ owner }}/{{ repo }}` with the type **Integration**.
 3. Find **{{ name }}** and select **Download**.
 4. Restart Home Assistant, then follow [Configuration](#configuration).
 
@@ -100,7 +100,7 @@ only get once you've asked for them:
 ### Manual
 
 1. Download `{{ domain }}.zip` from the
-   [latest release](https://github.com/jasonaward/{{ repo }}/releases).
+   [latest release](https://github.com/{{ owner }}/{{ repo }}/releases).
 2. Unzip it into `config/custom_components/{{ domain }}/`.
 3. Restart Home Assistant, then follow [Configuration](#configuration).
 <!-- ha-marketplace:exclude-end -->
@@ -177,7 +177,7 @@ diagnostics**. Look it over before posting it publicly.
 3. Download diagnostics from the device page, and note the {{ device }}'s model.
 4. Turn off debug logging; Home Assistant then offers the log as a download.
 5. Look over both files, then open an issue in the
-   [issue tracker](https://github.com/jasonaward/{{ repo }}/issues) with them, the
+   [issue tracker](https://github.com/{{ owner }}/{{ repo }}/issues) with them, the
    time, and what you expected to see.
 
 The [reporting guide](CONTRIBUTING.md#reporting) has more, including what to send for a
@@ -201,14 +201,13 @@ The maintainer directs the work and makes the design decisions. Changes go throu
 lengthy, iterative process of testing, verification, and validation, with real devices
 where applicable and with accounts and services the maintainer uses. Before each
 release, an independent audit checks it against Home Assistant's
-integration quality scale and the maintainer's
-[integration standard](https://github.com/jasonaward/ha-integration-standards),
+integration quality scale and the [integration standard](https://github.com/jasonaward/ha-integration-standards),
 alongside automated security scanning.
 
 It's maintained as well as possible while the maintainer uses these devices and
 services, and updated as needed to keep it working; if that changes, this README will
 say so. Contributions are welcome: bug reports, ideas, and pull requests in the
-[issue tracker](https://github.com/jasonaward/{{ repo }}/issues), and security
+[issue tracker](https://github.com/{{ owner }}/{{ repo }}/issues), and security
 concerns through [private reporting](SECURITY.md). All of the code is open for anyone
 to evaluate.
 

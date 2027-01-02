@@ -21,11 +21,15 @@ domain:
 product:
   type: str
   help: The product's name as users know it, without "(unofficial)" (for example Acme Heater)
+  validator: >-
+    {% if product | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 company:
   type: str
   default: ""
   help: The company whose product it is; leave empty for your own product
+  validator: >-
+    {% if company | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 trademarks:
   type: str
@@ -37,6 +41,8 @@ device:
   type: str
   default: device
   help: What the user has, singular (for example heater)
+  validator: >-
+    {% if device | regex_search('["\\\\\n]') %}Leave out quotation marks, backslashes and line breaks.{% endif %}
 
 equipment:
   type: str
@@ -106,10 +112,34 @@ first_date:
   validator: >-
     {% if not (first_date | regex_search('^20[0-9][0-9]-[01][0-9]-[0-3][0-9]$')) %}Use YYYY-MM-DD.{% endif %}
 
+owner:
+  type: str
+  help: The GitHub account or organization the repository belongs to (for example octocat)
+  validator: >-
+    {% if owner != (owner | trim) or not (owner | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*$')) %}Use a GitHub account name.{% endif %}
+
+maintainer:
+  type: str
+  default: "{{ owner }}"
+  help: >-
+    The code owner: the owner's own account, or for an organization a person or a team
+    (organization/team), since GitHub ignores an organization there
+  validator: >-
+    {% if maintainer != (maintainer | trim) or not (maintainer | regex_search('^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9_.-]+)?$')) %}Use an account or organization/team, without the @.{% endif %}
+
+author:
+  type: str
+  help: The name for copyright lines (a person or a group)
+  validator: >-
+    {% if not author or author != (author | trim) or (author.splitlines() | length) > 1 %}Give a name on one line, with no spaces around it.{% endif %}
+
 public_email:
   type: str
-  default: opensource@jasonward.com
-  help: The public email for the code of conduct and security reports
+  help: >-
+    A public email set aside for this, for the code of conduct and security reports (for
+    example opensource@ on your own domain); it's published in the repository
+  validator: >-
+    {% if public_email != (public_email | trim) or not (public_email | regex_search('^[^@ ]+@[^@ ]+[.][^@ ]+$')) %}Use an email address.{% endif %}
 
 # Worked out from the answers; not asked.
 are_trademarks:

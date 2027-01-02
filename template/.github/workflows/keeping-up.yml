@@ -1,9 +1,9 @@
 name: Keeping up
 
-# Keeping up with Home Assistant (7.5): the tests on the newest beta and on the next
-# Python, the deprecated uses Home Assistant reports, and developer blog posts that name
-# what the integration imports, each turned into an issue labeled keeping-up. It never
-# changes code; the daily Tests workflow covers the newest release.
+# Keeping up with Home Assistant (7.3): the tests on the newest beta and on the next
+# Python, and the deprecated uses Home Assistant reports, each turned into an issue
+# labeled keeping-up. It never changes code; the daily Tests workflow covers the newest
+# release.
 on:
   schedule:
     - cron: "53 8 * * 1" # weekly
@@ -67,26 +67,14 @@ jobs:
           name: probe-${{ matrix.name }}
           path: probe-${{ matrix.name }}.json
 
-  blog:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Developer blog posts that name what the integration imports
-        run: python3 scripts/keeping_up.py blog --out blog.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: blog
-          path: blog.json
-
   issues:
-    needs: [probe, blog]
+    needs: probe
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    # The only job that writes, and only issues (7.5.5). It runs no code from a pull
+    # The only job that writes, and only issues (6.2.2). It runs no code from a pull
     # request: this workflow runs on a schedule, from the default branch.
     permissions:
+      contents: read # to check out a private repository
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

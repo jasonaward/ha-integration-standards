@@ -1,4 +1,4 @@
-"""Print the Python version a Home Assistant release needs (standard 7.5.1).
+"""Print the Python version a Home Assistant release needs (standard 7.3.1).
 
 Given the packages a test job installs, works out which Home Assistant release pip will
 install (an exact pin, or the newest release, or with --pre the newest beta), reads the
@@ -16,7 +16,9 @@ import sys
 import urllib.request
 
 PYPI = "https://pypi.org/pypi/homeassistant/json"
-PINNED = re.compile(r"(?:^|\s)(?:pytest-)?homeassistant(?:\[[\w,-]+\])?==(\d{4}\.\d+\.\d+(?:b\d+)?)")
+PINNED = re.compile(
+    r"(?:^|\s)(?:pytest-)?homeassistant(?:\[[\w,-]+\])?==(\d{4}\.\d+\.\d+(?:b\d+)?)"
+)
 
 
 def version_key(version: str) -> tuple[int, int, int, float]:

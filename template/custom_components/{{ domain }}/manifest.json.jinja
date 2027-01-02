@@ -4,12 +4,12 @@
 {%- if categories %}
   "categories": [{% for c in categories.split(',') %}"{{ c | trim }}"{% if not loop.last %}, {% endif %}{% endfor %}],
 {%- endif %}
-  "codeowners": ["@jasonaward"],
+  "codeowners": ["@{{ maintainer }}"],
   "config_flow": true,
-  "documentation": "https://github.com/jasonaward/{{ repo }}",
+  "documentation": "https://github.com/{{ owner }}/{{ repo }}",
   "integration_type": "{{ integration_type }}",
   "iot_class": "{{ iot_class }}",
-  "issue_tracker": "https://github.com/jasonaward/{{ repo }}/issues",
+  "issue_tracker": "https://github.com/{{ owner }}/{{ repo }}/issues",
   "loggers": [],
   "requirements": [],
   "version": "0.1.0b1"

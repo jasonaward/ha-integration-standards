@@ -1,36 +1,32 @@
-# Maintainer
+# Maintainer reports
 
-The maintainer's private repository (standard 7.6 and 7.7). It holds no code of any
-project: a weekly workflow reads the projects and writes issues here, assigned to the
-maintainer, so GitHub notifies them by email and in its app.
+**Off for now.** Two reports across all of a maintainer's projects, for when there are
+enough projects to need them. Nothing in the standard requires them, and the workflow
+runs only by hand until its schedule is uncommented.
 
-- **Weekly report**: tests, keeping-up issues, Dependabot pull requests waiting,
-  exceptions due, the minimum Home Assistant version's age, Scorecard, workflow changes
-  and the check-in status. Closing it is a check-in.
+They run in a private repository of the maintainer's, which holds no code of any
+project. The jobs read the projects and write issues there, assigned to the maintainer,
+so GitHub notifies them by email and in its app. They never change a project.
+
+- **Weekly report**: the latest test run, keeping-up issues, Dependabot pull requests
+  waiting, exceptions due, the minimum Home Assistant version's age, Scorecard, and
+  workflow changes.
 - **Security report**: Dependabot, code scanning and secret scanning alerts; private
   vulnerability reports and draft advisories; a failing dependency audit; settings that
   differ from the standard; unsigned commits on `main`; whether the latest release
   verifies against its attestation; PyPI versions with no tag. Private: nothing in it is
   copied anywhere public.
-- **Check-in**: closing a weekly report, or any public activity in a project, is a
-  check-in. Without one, reminders come at 30, 45 and 60 days; at 90 days each project
-  gets a public notice that it may not be maintained (with no security details); at 180
-  days the notice adds the public advisory IDs of unfixed dependency vulnerabilities.
-  Any check-in clears them all. Nothing is ever archived, released, merged or published
-  automatically.
 
-## Setting it up
+`scripts/developer_blog.py` lists recent posts on Home Assistant's developer blog that
+name something an integration imports. Nothing runs it.
 
-1. Create the private repository `jasonaward/maintainer` with these files, and replace
-   the example projects in `projects.json` with your own (`pypi` for a library,
-   `expected` for anything the project is allowed beyond the defaults).
-2. Create two fine-grained tokens, each limited to the project repositories and expiring
-   within a year:
-   - `READ_TOKEN`, read-only: Administration, Contents, Issues, Pull requests, Actions,
-     Dependabot alerts, Code scanning alerts, Secret scanning alerts, Repository security
-     advisories, Attestations.
-   - `NOTICE_TOKEN`: Issues, read and write, nothing else. Used only for the notices.
-3. Add both as repository secrets, and their expiry dates as the variables
-   `READ_TOKEN_EXPIRES` and `NOTICE_TOKEN_EXPIRES` (`YYYY-MM-DD`); the reports warn 30
-   days before either expires.
-4. Run the **Reports** workflow once by hand to check it.
+## Turning them on
+
+1. Create a private repository named `maintainer` with these files, and in
+   `projects.json` give your account, this repository and your own projects (`pypi` for a library, `expected`
+   for anything the project is allowed beyond the defaults).
+2. Create a fine-grained token, `READ_TOKEN`, limited to the project repositories,
+   read-only, and expiring within a year: Administration, Contents, Issues, Pull
+   requests, Actions, Dependabot alerts, Code scanning alerts, Secret scanning alerts,
+   Repository security advisories, Attestations. Add it as a repository secret.
+3. Run the **Reports** workflow once by hand to check it, then uncomment its schedule.
