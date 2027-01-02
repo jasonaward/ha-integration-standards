@@ -69,8 +69,44 @@ jobs:
     needs: version
     uses: ./.github/workflows/validate.yml
 
+  # A software bill of materials of what the manifest's requirements resolved to for this
+  # release (4.3.1); Home Assistant chooses shared packages' versions when it installs, so
+  # it records what was tested, not what every user runs. Resolving them can run their code,
+  # so it's done here, with read access only, and not in the release job.
+  sbom:
+    name: Software bill of materials
+    needs: version
+    runs-on: ubuntu-latest
+    outputs:
+      made: ${{ steps.list.outputs.made }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: List the requirements
+        id: list
+        run: |
+          pip install "$(grep -E '^pip-audit==' requirements_ci.txt)"
+          python scripts/check_requirements.py "$RUNNER_TEMP/requirements-manifest.txt"
+          if [ -s "$RUNNER_TEMP/requirements-manifest.txt" ]; then
+            pip-audit --strict --requirement "$RUNNER_TEMP/requirements-manifest.txt" \
+              --format cyclonedx-json --output sbom.cdx.json
+            echo "made=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::The manifest has no requirements, so there's no SBOM to attach (4.3.1)."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.list.outputs.made == 'true'
+        with:
+          name: sbom
+          path: sbom.cdx.json
+          if-no-files-found: error
+
   release:
-    needs: [standard, tests, validate]
+    needs: [standard, tests, validate, sbom]
     runs-on: ubuntu-latest
     # Repository settings limit this environment to the default branch (6.2.3).
     environment: release
@@ -90,27 +126,18 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: "*.zip"
-      # A software bill of materials of what the manifest's requirements resolved to for
-      # this release (4.3.1); Home Assistant chooses shared packages' versions when it
-      # installs, so it records what was tested, not what every user runs.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      # Into its own folder, so nothing in it can replace the zip.
+      - name: Download the bill of materials
+        if: needs.sbom.outputs.made == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: "3.14"
-      - name: Software bill of materials
-        run: |
-          pip install "$(grep -E '^pip-audit==' requirements_ci.txt)"
-          python scripts/check_requirements.py "$RUNNER_TEMP/requirements-manifest.txt"
-          if [ -s "$RUNNER_TEMP/requirements-manifest.txt" ]; then
-            pip-audit --strict --requirement "$RUNNER_TEMP/requirements-manifest.txt" \
-              --format cyclonedx-json --output sbom.cdx.json
-          else
-            echo "::notice::The manifest has no requirements, so there's no SBOM to attach (4.3.1)."
-          fi
+          name: sbom
+          path: sbom
       - name: Attest the bill of materials
-        if: ${{ hashFiles('sbom.cdx.json') != '' }}
+        if: needs.sbom.outputs.made == 'true'
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: sbom.cdx.json
+          subject-path: sbom/sbom.cdx.json
       - name: Release notes, as the standard's check took them from the changelog
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -125,7 +152,7 @@ jobs:
           case "$VERSION" in *b*) prerelease="--prerelease" ;; esac
           domain=$(basename custom_components/*/)
           assets=("$domain.zip")
-          if [ -f sbom.cdx.json ]; then assets+=(sbom.cdx.json); fi
+          if [ -f sbom/sbom.cdx.json ]; then assets+=(sbom/sbom.cdx.json); fi
           gh release create "v$VERSION" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "$VERSION" --notes-file release-notes/notes.md $prerelease
 {% endraw %}

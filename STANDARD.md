@@ -250,7 +250,8 @@ and an optional `## Unreleased` at the top collects changes until the next relea
    (_Applies when_ the manifest has requirements; with none, there's nothing to list):
    the release also attaches a software bill of materials, `sbom.cdx.json` (CycloneDX,
    written by pip-audit from the requirements resolved for the release), covered by the
-   same attestation; it records what was resolved and tested, since Home Assistant
+   same attestation and written in a job with read access only, since resolving packages
+   can run their code; it records what was resolved and tested, since Home Assistant
    chooses the versions of shared packages when it installs.
 2. _Should_: a broken release is fixed by a newer one as soon as possible. Until then,
    the changelog marks the broken version and says how to go back to the previous one.

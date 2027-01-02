@@ -43,7 +43,7 @@ def _run(script: str, cwd: Path, **env: str) -> subprocess.CompletedProcess[str]
 
 
 def test_a_release_waits_for_every_check():
-    assert set(RELEASE["release"]["needs"]) == {"standard", "tests", "validate"}
+    assert set(RELEASE["release"]["needs"]) == {"standard", "tests", "validate", "sbom"}
     for job in ("standard", "tests", "validate"):
         assert RELEASE[job]["needs"] == "version"
     assert RELEASE["standard"]["with"]["release"] is True
@@ -66,6 +66,49 @@ def test_the_release_job_has_what_its_steps_need(project):
     notes = _step(job, "Release notes")["with"]
     upload = _step(CHECK, "Release notes")["with"]
     assert notes == {"name": upload["name"], "path": "release-notes"}
+
+
+@pytest.mark.parametrize("requirements", ["", "acme==1.0\n"])
+def test_the_bill_of_materials_is_made_without_write_access(tmp_path, requirements):
+    """Resolving packages can run their code, which mustn't reach the release job's token."""
+    job = RELEASE["sbom"]
+    assert "permissions" not in job  # the workflow's own: contents: read
+    (tmp_path / "pip").write_text("#!/bin/sh\n")
+    (tmp_path / "python").write_text(f"#!/bin/sh\nprintf '{requirements}' > \"$2\"\n")
+    (tmp_path / "pip-audit").write_text("#!/bin/sh\ntouch sbom.cdx.json\n")
+    for name in ("pip", "python", "pip-audit"):
+        (tmp_path / name).chmod(0o755)
+    (tmp_path / "requirements_ci.txt").write_text("pip-audit==2.0\n")
+    output = tmp_path / "output"
+    output.touch()
+    env = {"RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(output)}
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    result = _run(_step(job, "List the requirements")["run"], tmp_path, PATH=path, **env)
+    assert result.returncode == 0, result.stderr
+    assert (output.read_text() == "made=true\n") is bool(requirements)
+    assert (tmp_path / "sbom.cdx.json").exists() is bool(requirements)
+
+
+def test_the_release_job_installs_nothing():
+    steps = RELEASE["release"]["steps"]
+    assert not any(re.search(r"\b(pip|python|npm)\b", step.get("run", "")) for step in steps)
+    download = _step(RELEASE["release"], "Download the bill")
+    assert download["with"] == {"name": "sbom", "path": "sbom"}  # not over the zip
+    assert download["if"] == "needs.sbom.outputs.made == 'true'"
+
+
+@pytest.mark.parametrize("listed", [False, True])
+def test_the_bill_of_materials_is_attached_when_there_is_one(project, tmp_path, listed):
+    (tmp_path / "gh").write_text('#!/bin/sh\necho "$@"\n')
+    (tmp_path / "gh").chmod(0o755)
+    if listed:
+        (project / "sbom").mkdir()
+        (project / "sbom/sbom.cdx.json").touch()
+    env = {"VERSION": "0.2.0", "GITHUB_REPOSITORY": "o/r", "GITHUB_SHA": "abc"}
+    path = f"{tmp_path}:{os.environ['PATH']}"
+    script = _step(RELEASE["release"], "Create the tag")["run"]
+    result = _run(script, project, PATH=path, **env)
+    assert ("acme_heater.zip sbom/sbom.cdx.json --repo" in result.stdout) is listed
 
 
 def test_no_workflow_has_more_access_than_it_needs():
