@@ -224,9 +224,13 @@ class Project:
         return next((address for address in found if not ALLOWED_EMAIL.search(address)), "")
 
     def allows_email(self, address: str) -> bool:
-        """An example, a noreply address or the public one."""
+        """An image's name (icon@2x.png), an example, a noreply address or the public one."""
         lower = address.lower()
-        return ALLOWED_EMAIL.search(address) is not None or lower == self.public_email.lower()
+        return (
+            lower.endswith(NOT_EMAIL_SUFFIX)
+            or ALLOWED_EMAIL.search(address) is not None
+            or lower == self.public_email.lower()
+        )
 
     @property
     def cloud(self) -> bool:
@@ -368,12 +372,12 @@ def quality_scale(text: str) -> dict[str, tuple[str, str]]:
         if indent == 2 and re.match(r"^[a-z0-9-]+:", stripped):
             name, _, value = stripped.partition(":")
             current, in_comment = name, False
-            rules[name] = (value.strip(), "")
+            rules[name] = (value.strip().strip("\"'"), "")
         elif indent >= 4 and current:
             key, _, value = stripped.partition(":")
             status, comment = rules[current]
-            if key == "status" and not in_comment:
-                rules[current] = (value.strip(), comment)
+            if key == "status" and (not in_comment or not status):
+                rules[current] = (value.strip().strip("\"'"), comment)
             elif key == "comment" and not in_comment:
                 rules[current] = (status, value.strip().lstrip(">-|").strip())
                 in_comment = True
@@ -536,9 +540,9 @@ def check_integration(p: Project, repository: str = "") -> None:
             r"CONF_SCAN_INTERVAL|[\"']scan_interval[\"']|update_interval",
             flow.read_text(encoding="utf-8"),
         ):
-            r.error(
+            r.warn(
                 str(flow.relative_to(p.root)),
-                "users mustn't set the polling interval (appropriate-polling)",
+                "can users set the polling interval? They mustn't (appropriate-polling)",
                 "2.1",
             )
 
@@ -857,7 +861,12 @@ def check_docs(p: Project) -> None:
                 re.IGNORECASE,
             )
         ):
-            r.error("NOTICE", "should say the brand images are original", "7.1")
+            r.warn("NOTICE", "does it say the brand images are original?", "7.1")
+        addresses = [m[0] for m in EMAIL.finditer(text) if not p.allows_email(m[0])]
+        if any(COPYRIGHT.search(line) and EMAIL.search(line) for line in text.splitlines()):
+            r.error("NOTICE", "the copyright line has an email address", "3.3")
+        elif addresses:
+            r.warn("NOTICE", "is its email address only a credit for adapted code?", "3.3")
     text = p.read("CODE_OF_CONDUCT.md")
     if text is not None:
         if "Contributor Covenant 3.0" not in text:
@@ -930,16 +939,18 @@ def check_docs(p: Project) -> None:
 
 def check_dependency_audit(p: Project) -> None:
     """6.2.4: CI audits the manifest's requirements, and the README says how."""
-    workflow = p.read(".github/workflows/tests.yml") or ""
-    if (
-        re.search(r"^\s*pip-audit --strict\b", workflow, re.MULTILINE) is None
-        or "check_requirements.py" not in workflow
-    ):
-        p.report.error(
-            ".github/workflows/tests.yml",
-            "no job auditing the manifest's requirements with pip-audit",
-            "6.2.4",
-        )
+    # Any workflow but the release's, which uses pip-audit to list what was installed.
+    workflows = [
+        file.read_text(encoding="utf-8")
+        for file in p.path(".github/workflows").glob("*.y*ml")
+        if file.stem != "release"
+    ]
+    commands = re.sub(r"(?m)(^|\s)#.*$", "", "\n".join(workflows))
+    where, rule = ".github/workflows/tests.yml", "6.2.4"
+    if not re.search(r"pip-audit(?!==)", commands):
+        p.report.error(where, "no job auditing the manifest's requirements with pip-audit", rule)
+    elif "pip-audit --strict" not in commands or "check_requirements.py" not in commands:
+        p.report.warn(where, "does a job audit the manifest's requirements, strictly?", rule)
     if not p.path("scripts/check_requirements.py").is_file():
         p.report.error("scripts/check_requirements.py", "missing", "6.2.4")
     if not re.search("vulnerabilit|advisor", p.read("README.md") or "", re.IGNORECASE):
@@ -955,13 +966,6 @@ def check_tests(p: Project) -> None:
     conftest = p.read("tests/conftest.py") or ""
     if not tests:
         p.report.error("tests", "no tests", "2.6")
-    elif "deprecated" not in conftest:
-        p.report.error(
-            "tests/conftest.py",
-            "needs an autouse fixture that fails tests when Home Assistant reports a "
-            "deprecated use, by its frame helper or a deprecated constant",
-            "2.6",
-        )
     elif "autouse=True" not in conftest or "used from" not in conftest:
         p.report.warn(
             "tests/conftest.py",
@@ -969,8 +973,10 @@ def check_tests(p: Project) -> None:
             "2.6",
         )
     for name in ("requirements_test.txt", "requirements_ci.txt"):
-        for line in (p.read(name) or "").splitlines():
-            line = line.split("#", 1)[0].strip()
+        text = re.sub(r"\\\n", " ", p.read(name) or "")  # a line may go on after a backslash
+        for line in text.splitlines():
+            # Hashes and a marker ("; python_version ...") don't change what's pinned.
+            line = re.split(r"#|;|\s--hash", line, maxsplit=1)[0].strip()
             if line and not line.startswith("-") and not PINNED.match(line):
                 p.report.error(name, f"not pinned exactly: {line}", "2.6")
     pyproject = p.read("pyproject.toml") or ""
@@ -1041,6 +1047,13 @@ def check_history(p: Project) -> None:
             if not p.allows_email(match[0]) or match[0].lower().endswith(".local"):
                 p.report.error(where, "the message has an email address", "3.3")
                 break
+    if "/" in p.maintainer:
+        p.report.warn(
+            "git history",
+            f"the members of {p.maintainer} aren't known here: check that their commits have no "
+            "co-author lines",
+            "3.3",
+        )
     if others:
         p.report.warn(
             "git history",
@@ -1096,13 +1109,15 @@ def check_repository(p: Project, files: list[Path]) -> None:
         if top is None:
             r.error(where, "needs top-level permissions (contents: read)", "6.2.2")
         else:
-            inline, block = (top[1] or "").split("#")[0].strip(), top[2]
-            granted = re.findall(r"^\s+[\w-]+:\s*(\w+)", block, re.MULTILINE)
-            if inline not in ("", "{}", "read-all") or any(
-                g not in ("read", "none") for g in granted
-            ):
+            inline, block = (top[1] or "").split("#")[0].strip(" \t\"'"), top[2]
+            granted = re.findall(r"^\s+[\w-]+:\s*[\"']?(\w+)", block, re.MULTILINE)
+            if inline.startswith("{"):
+                granted += re.findall(r":\s*[\"']?(\w+)", inline)
+            elif inline not in ("", "read-all"):
+                granted.append(inline)
+            if any(g not in ("read", "none") for g in granted):
                 r.error(where, "top-level permissions must be read-only", "6.2.2")
-        for use in re.findall(r"^\s*-?\s*uses:\s*([^\s#]+)", content, re.MULTILINE):
+        for use in re.findall(r"^\s*-?\s*uses:\s*[\"']?([^\s#\"']+)", content, re.MULTILINE):
             if use.startswith(("./", "docker://")):
                 continue
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", use):
@@ -1136,7 +1151,6 @@ def check_repository(p: Project, files: list[Path]) -> None:
     if release:
         for needed, why in (
             ("release: true", "the standard's release check"),
-            ("environment: release", "the release environment (6.2.3)"),
             ("default_branch", "a guard to release only from the default branch"),
             ("tests.yml", "the full tests"),
             ("validate.yml", "hassfest and HACS validation"),
@@ -1144,6 +1158,10 @@ def check_repository(p: Project, files: list[Path]) -> None:
         ):
             if needed not in release:
                 r.error(".github/workflows/release.yml", f"doesn't run or set {why}", "4.3.1")
+        if "environment:" not in release:
+            r.error(".github/workflows/release.yml", "has no release environment", "4.3.1")
+        elif not re.search(r"environment:\s*(?:name:\s*)?[\"']?release\b", release):
+            r.warn(".github/workflows/release.yml", "is its environment 'release'?", "4.3.1")
 
     for path in files:
         rel = path.relative_to(p.root).as_posix()
@@ -1169,7 +1187,7 @@ def check_repository(p: Project, files: list[Path]) -> None:
             continue  # credit for adapted code may name its author's address (section 3)
         for match in EMAIL.finditer(content):
             address = match[0]
-            if address.lower().endswith(NOT_EMAIL_SUFFIX) or p.allows_email(address):
+            if p.allows_email(address):
                 continue
             r.error(
                 rel, "an email address other than the public one, which SECURITY.md gives", "3.3"

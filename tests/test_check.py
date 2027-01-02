@@ -142,6 +142,9 @@ def test_template_standard_version_matches():
     )
 
 
+MANIFEST = "custom_components/acme_heater/manifest.json"
+QUALITY = "custom_components/acme_heater/quality_scale.yaml"
+
 BREAKS = [
     (
         "custom_components/acme_heater/manifest.json",
@@ -216,19 +219,28 @@ BREAKS = [
     ("hacs.json", '"2026.3.1"', '"2025.12.0"', "2026.3.1 or later"),
     ("hacs.json", '"2026.3.1"', '"2026.3.0"', "no build for 2026.3.0"),
     ("README.md", "Home Assistant 2026.3 or later", "Home Assistant", "minimum version"),
-    ("NOTICE", "original artwork", "artwork", "brand images are original"),
+    ("hacs.json", '"filename": "', '"filename": "x', "filename should be"),
+    ("hacs.json", '"name": "', '"name": "x', "match the manifest's name"),
+    (MANIFEST, '"domain": "', '"domain": "x', "domain should be"),
+    ("README.md", "# Acme Heater (unofficial) for", "# Acme Heater for", "first line should be"),
+    ("README.md", "not a guarantee", "a promise", "aims, not a guarantee"),
+    (QUALITY, "    comment: ", "    note: ", "needs a comment"),
+    (QUALITY, "config-flow: done", "config-flow: finished", "status should be"),
+    ("NOTICE", '"AS IS"', "AS IT IS", "AS IS and no-liability"),
+    ("NOTICE", "liability", "promise", "AS IS and no-liability"),
+    ("NOTICE", "and contributors", "<a@mailhost.dev> and contributors", "the copyright line has"),
+    (".github/dependabot.yml", "github-actions", "npm", "updates for github-actions"),
+    (".github/workflows/codeql.yml", "permissions:\n  contents: read\n", "", "needs top-level"),
+    (".github/workflows/standard.yml", "/check.yml@", "/other.yml@", "standard's shared check"),
+    (".github/workflows/release.yml", "release: true", "release: false", "release check"),
+    (".github/workflows/release.yml", "/validate.yml", "/other.yml", "hassfest and HACS"),
+    (".github/workflows/release.yml", "    environment: release\n", "", "no release environment"),
     (".standard-version", "0.2.0", "0.1.0", "change the two together"),
     (
         "pyproject.toml",
         '"if TYPE_CHECKING:"]',
         '"if TYPE_CHECKING:", "except ImportError:"]',
         "mark version code",
-    ),
-    (
-        ".github/workflows/release.yml",
-        "environment: release",
-        "environment: other",
-        "release environment",
     ),
     (".github/workflows/release.yml", "default_branch", "any_branch", "default branch"),
     (
@@ -279,6 +291,9 @@ SHOULDS = [
     ("CODE_OF_CONDUCT.md", "Contributor Covenant 3.0", "Our rules", "Contributor Covenant"),
     ("CODE_OF_CONDUCT.md", "hello@fans.dev", "us", "public email"),
     ("CONTRIBUTING.md", "## Reporting", "## Reports", "Reporting section"),
+    ("NOTICE", "original artwork", "artwork", "brand images are original"),
+    (".github/workflows/release.yml", "environment: release", "environment: live", "'release'?"),
+    (".github/workflows/tests.yml", "pip-audit --strict", "pip-audit", "strictly?"),
 ]
 
 
@@ -356,6 +371,8 @@ def test_an_organization_has_a_person_or_team_as_maintainer(tmp_path):
         assert _errors(project) == [], maintainer
         owners = (project / ".github/CODEOWNERS").read_text(encoding="utf-8")
         assert owners.endswith(f"* @{maintainer}\n")
+        warned = any("aren't known here" in w for w in check_standard.run(project).warnings)
+        assert warned is ("/" in maintainer)  # a team's members can't be read from the files
         _edit(project, ".github/CODEOWNERS", f"@{maintainer}", "@acme-fan")
         assert any("CODEOWNERS" in e for e in _errors(project))
 
@@ -451,7 +468,8 @@ def test_sign_offs_and_empty_messages_are_fine(project):
 )
 def test_only_flows_are_searched_for_a_polling_option(project, name, found):
     (project / "custom_components/acme_heater" / name).write_text("update_interval = 30\n")
-    assert any("appropriate-polling" in e for e in _errors(project)) is found
+    warnings = check_standard.run(project).warnings
+    assert any("appropriate-polling" in w for w in warnings) is found
 
 
 def test_an_example_in_the_security_policy_isnt_the_public_email(project):
@@ -684,10 +702,93 @@ def test_bundled_library_fails(project):
     assert any("bundled client library" in e for e in _errors(project))
 
 
-def test_polling_option_fails(project):
+def test_a_polling_option_warns(project):
     flow = project / "custom_components/acme_heater/config_flow.py"
     flow.write_text(flow.read_text() + '\nCONF_SCAN_INTERVAL = "scan_interval"\n')
-    assert any("appropriate-polling" in e for e in _errors(project))
+    report = check_standard.run(project)
+    assert report.errors == []  # an old option being dropped mentions it too
+    assert any("appropriate-polling" in w for w in report.warnings)
+
+
+def test_a_project_without_tests_fails(project):
+    shutil.rmtree(project / "tests")
+    assert any("no tests" in e for e in _errors(project))
+
+
+def test_a_security_policy_needs_private_reporting(project):
+    (project / "SECURITY.md").write_text("Email hello@fans.dev.\n")
+    assert any("private reporting" in e for e in _errors(project))
+
+
+def test_a_deprecation_check_kept_elsewhere_only_warns(project):
+    (project / "tests/conftest.py").write_text("")
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("deprecated use" in w for w in report.warnings)
+
+
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov==7.1.0 --hash=sha256:abc"),
+        ("requirements_ci.txt", "pytest-cov==7.1.0", "pytest-cov==7.1.0 \\\n    --hash=sha256:abc"),
+        ("requirements_ci.txt", "pytest-cov==7.1.0", 'pytest-cov==7.1.0; python_version > "3"'),
+        (
+            ".github/workflows/release.yml",
+            "environment: release",
+            "environment:\n      name: release",
+        ),
+        (
+            ".github/workflows/codeql.yml",
+            "permissions:\n  contents: read",
+            "permissions: {contents: read}",
+        ),
+        (
+            ".github/workflows/codeql.yml",
+            "permissions:\n  contents: read",
+            'permissions: "read-all"',
+        ),
+        (QUALITY, "  config-flow: done", '  config-flow: "done"'),
+        (
+            QUALITY,
+            "  config-flow: done",
+            "  config-flow:\n    comment: Not needed.\n    status: exempt",
+        ),
+    ],
+)
+def test_other_correct_forms_pass(project, name, old, new):
+    before = check_standard.run(project).warnings
+    _edit(project, name, old, new)
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert report.warnings == before
+
+
+@pytest.mark.parametrize(
+    "grant", ["{contents: write}", "write-all", '{contents: "write"}', "write"]
+)
+def test_inline_permissions_must_be_read_only(project, grant):
+    _edit(
+        project,
+        ".github/workflows/codeql.yml",
+        "permissions:\n  contents: read",
+        f"permissions: {grant}",
+    )
+    assert any("must be read-only" in e for e in _errors(project))
+
+
+def test_a_quoted_action_is_still_read(project):
+    path = project / ".github/workflows/tests.yml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(re.sub(r"uses: (actions/checkout@\w+)", r'uses: "\1"', text), encoding="utf-8")
+    assert _errors(project) == []
+    path.write_text(re.sub(r"uses: actions/checkout@\w+", 'uses: "a/b@v1"', text), encoding="utf-8")
+    assert any("not pinned to a full commit SHA: a/b@v1" in e for e in _errors(project))
+
+
+def test_an_images_name_in_a_commit_message_isnt_an_address(project):
+    _commit(project, AUTHOR, NOREPLY, "Add icon@2x.png")
+    assert _errors(project) == []
 
 
 def test_commit_trailers_fail(project):
@@ -808,7 +909,9 @@ def test_notice_may_credit_an_address(project):
         "Alex Example and contributors",
         "Alex Example and contributors\n\nAdapts code by A Person <person@mailhost.dev>",
     )
-    assert _errors(project) == []
+    report = check_standard.run(project)
+    assert report.errors == []
+    assert any("only a credit for adapted code" in w for w in report.warnings)
 
 
 def test_local_device_of_another_company(tmp_path):
@@ -876,6 +979,22 @@ def test_command_line(vendor):
     )
     assert result.returncode == 0, result.stdout
     assert "0 error(s)" in result.stdout
+
+
+@pytest.mark.parametrize("release", [False, True])
+def test_the_command_fails_on_an_error_and_writes_no_notes(project, tmp_path, release):
+    """Everything depends on this: CI sees only the exit code."""
+    (project / "NOTICE").unlink()
+    notes = tmp_path / "notes.md"
+    command = [sys.executable, str(ROOT / "check" / "check_standard.py"), str(project)]
+    if release:
+        _no_todo(project)
+        (project / "docs/audits/0.1.0b1.md").write_text(_audit_report())
+        command += ["--release", "--notes", str(notes)]
+    result = subprocess.run(command, check=False, capture_output=True, text=True)
+    assert result.returncode == 1, result.stdout
+    assert "1 error(s)" in result.stdout
+    assert not notes.exists()
 
 
 @pytest.mark.parametrize(

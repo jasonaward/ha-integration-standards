@@ -216,8 +216,7 @@ all accept.
   others restarts as a new repository at `0.1.0b1`, from one commit that meets the
   standard; its old repository becomes a private archive (`ha-<domain>-archive`). The
   maintainer's own installs are moved to the new repository by hand. A project already
-  published adopts the standard in place, with its next version, in one step or in
-  stages.
+  published adopts the standard in place, with its next version.
 
 ### 4.2 Changelog
 
@@ -524,7 +523,8 @@ statement of fact is backed by code, a test or a source.
    requests must pass the required checks and have the maintainer's approval, as code
    owner, before merging; a new commit cancels the approval, and review conversations
    are resolved. GitHub lets nobody approve their own pull request, so the maintainer's
-   own changes come from another account, which can write but not administer. Tags `v*`
+   own changes come from another account, which can write but not administer, or are
+   approved by another member of the maintaining team. Tags `v*`
    are protected from deletion and updates, releases are immutable, and a `release`
    environment, limited to the default branch and requiring the maintainer's approval,
    runs the release job. The audit asks the maintainer to confirm these settings, since
@@ -620,8 +620,8 @@ rules.
 ### 6.5 Resilience
 
 _Applies when_ the integration talks to a device or service. These are outcomes; the
-values are the project's, chosen for its device or service, stated in the README's
-`## Data updates` and `## Load on <service>` sections, and checked by tests.
+values are the project's, chosen for its device or service, stated in the README, and
+checked by tests.
 
 1. **Every request has a time limit.** Nothing waits on a device or service forever,
    including sign-in and connections kept open.

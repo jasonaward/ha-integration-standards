@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,41 @@ def test_a_release_waits_for_every_check():
     assert RELEASE["standard"]["with"]["release"] is True
     assert "github.event.repository.default_branch" in RELEASE["version"]["if"]
     assert RELEASE["release"]["environment"] == "release"
+
+
+def test_the_release_job_has_what_its_steps_need(project):
+    job = RELEASE["release"]
+    assert job["permissions"] == {
+        "contents": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
+    result = _run(_step(job, "Zip the integration")["run"], project)
+    assert result.returncode == 0, result.stderr
+    with zipfile.ZipFile(project / "acme_heater.zip") as archive:
+        assert archive.namelist() == ["manifest.json"]  # at the top, as HACS needs
+    assert _step(job, "Attest build provenance")["with"]["subject-path"] == "*.zip"
+    notes = _step(job, "Release notes")["with"]
+    upload = _step(CHECK, "Release notes")["with"]
+    assert notes == {"name": upload["name"], "path": "release-notes"}
+
+
+def test_the_release_runs_the_same_tests_as_a_pull_request():
+    for name in ("tests.yml.jinja", "validate.yml"):
+        text = (ROOT / "template/.github/workflows" / name).read_text(encoding="utf-8")
+        assert re.search(r"(?m)^  workflow_call:", text), name
+    tests = (ROOT / "template/.github/workflows/tests.yml.jinja").read_text(encoding="utf-8")
+    for command in (
+        r"ruff check \.",
+        r"ruff format --check \.",
+        r"mypy",
+        r"python scripts/check_coverage\.py coverage\.json 95",
+        r"pytest -q --cov=custom_components .*",
+    ):
+        assert re.search(rf"(?m)^\s+(- )?run: {command}$", tests), command
+    # Only the run against a beta may fail without failing the workflow.
+    allowed = re.findall(r"continue-on-error: (.*)", tests)
+    assert allowed == ["${{ matrix.prerelease == 'allow' }}"]
 
 
 @pytest.fixture

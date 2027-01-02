@@ -70,6 +70,35 @@ def test_findings_become_one_issue_each(tmp_path, capsys):
     assert out.count("gh issue create") == 2
 
 
+@pytest.mark.parametrize(
+    ("key", "outcomes", "gone"),
+    [
+        ("tests:beta", {"beta": "success"}, True),
+        ("tests:beta", {"latest": "success"}, False),
+        ("deprecation:abc", {"latest": "success", "beta": "success"}, True),
+        ("deprecation:abc", {"latest": "success", "beta": "failure"}, False),
+        ("deprecation:abc", {"latest": "success"}, False),
+        ("deprecation:abc", {}, False),
+    ],
+)
+def test_an_issue_is_closed_only_when_its_probe_reported(
+    tmp_path, monkeypatch, key, outcomes, gone
+):
+    for name, outcome in outcomes.items():
+        result = {"name": name, "outcome": outcome, "home_assistant": "x", "python": "x"}
+        (tmp_path / f"{name}.json").write_text(json.dumps({**result, "deprecations": []}))
+    calls = []
+
+    def gh(*args, dry_run=False):
+        calls.append(args)
+        issue = {"number": 7, "title": "x", "body": f"<!-- keeping-up:{key} -->"}
+        return json.dumps([issue]) if args[:2] == ("issue", "list") else ""
+
+    monkeypatch.setattr(keeping_up, "gh", gh)
+    keeping_up.main(["issues", "--dir", str(tmp_path)])
+    assert any(call[:3] == ("issue", "close", "7") for call in calls) is gone
+
+
 @pytest.mark.parametrize("name", ["ha_python", "keeping_up"])
 def test_scripts_run_on_the_runners_system_python(name):
     """Workflows run these with the runner's python3 (3.12) before setting up Python."""

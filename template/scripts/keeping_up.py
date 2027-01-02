@@ -53,32 +53,43 @@ def probe(args: argparse.Namespace) -> int:
 # -------------------------------------------------------------------------- issues
 
 
+def results(directory: Path) -> dict[str, dict]:
+    """What each probe that reported wrote, by its name."""
+    read = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(directory.rglob("*.json"))]
+    return {data["name"]: data for data in read if isinstance(data, dict) and "outcome" in data}
+
+
+def gone(key: str, probes: dict[str, dict]) -> bool:
+    """Whether the probes that would find this again ran, so not finding it means it's gone."""
+    kind, _, name = key.partition(":")
+    if kind == "tests":
+        return name in probes
+    return all(probes.get(name, {}).get("outcome") == "success" for name in ("latest", "beta"))
+
+
 def findings(directory: Path) -> dict[str, dict[str, str]]:
     """What the probes found, by a stable key."""
     found: dict[str, dict[str, str]] = {}
-    for path in sorted(directory.rglob("*.json")):
-        data = json.loads(path.read_text(encoding="utf-8"))
-        if isinstance(data, dict) and "outcome" in data:
-            name = data["name"]
-            where = PROBES.get(name, name)
-            versions = f"Home Assistant {data['home_assistant']}, Python {data['python']}"
-            if data["outcome"] != "success":
-                found[f"tests:{name}"] = {
-                    "title": f"Tests fail on {where} ({versions})",
-                    "body": f"The tests failed on {where} ({versions}). See the latest "
-                    "**Keeping up** workflow run for the log.",
-                }
-            for message in data["deprecations"]:
-                key = "deprecation:" + hashlib.sha256(message.encode()).hexdigest()[:12]
-                found.setdefault(
-                    key,
-                    {
-                        "title": "Deprecated use reported by Home Assistant "
-                        + data["home_assistant"],
-                        "body": "Home Assistant reported this while the tests ran:\n\n"
-                        f"```text\n{message[:2000]}\n```",
-                    },
-                )
+    for name, data in results(directory).items():
+        where = PROBES.get(name, name)
+        versions = f"Home Assistant {data['home_assistant']}, Python {data['python']}"
+        if data["outcome"] != "success":
+            found[f"tests:{name}"] = {
+                "title": f"Tests fail on {where} ({versions})",
+                "body": f"The tests failed on {where} ({versions}). See the latest "
+                "**Keeping up** workflow run for the log.",
+            }
+        for message in data["deprecations"]:
+            key = "deprecation:" + hashlib.sha256(message.encode()).hexdigest()[:12]
+            found.setdefault(
+                key,
+                {
+                    "title": "Deprecated use reported by Home Assistant "
+                    + data["home_assistant"],
+                    "body": "Home Assistant reported this while the tests ran:\n\n"
+                    f"```text\n{message[:2000]}\n```",
+                },
+            )
     return found
 
 
@@ -145,8 +156,9 @@ def issues(args: argparse.Namespace) -> int:
                 body,
                 dry_run=dry,
             )
+    probes = results(Path(args.dir))
     for key, issue in open_by_key.items():
-        if key not in found:
+        if key not in found and gone(key, probes):
             gh(
                 "issue",
                 "close",
